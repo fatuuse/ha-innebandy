@@ -10,6 +10,7 @@ from homeassistant.loader import async_get_integration
 
 from .auth import IbisAuth
 from .const import CONF_SEASON_ID, DOMAIN, SEASON_AUTO, MatchStatus
+from .player_coordinator import PlayerCoordinator
 from .runtime import InnebandyConfigEntry
 
 
@@ -20,8 +21,37 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data.coordinator
     client = coordinator.client
     auth: IbisAuth = client.auth
-    data = coordinator.data
     interval = coordinator.update_interval
+    auth_info = {
+        "signing_available": auth.signing_available,
+        "has_session_secret": auth.has_session_secret,
+        "token_expires_at": (
+            auth.token_expires_at.isoformat() if auth.token_expires_at else None
+        ),
+    }
+    if isinstance(coordinator, PlayerCoordinator):
+        profile = coordinator.data.profile if coordinator.data else None
+        return {
+            "integration_version": str(integration.version),
+            "entry": {"version": entry.version, "object_type": "player"},
+            "coordinator": {
+                "last_update_success": coordinator.last_update_success,
+                "last_exception": (
+                    repr(coordinator.last_exception)
+                    if coordinator.last_exception
+                    else None
+                ),
+                "update_interval_s": interval.total_seconds() if interval else None,
+            },
+            "auth": auth_info,
+            "api_stats_shared": asdict(client.stats),
+            "data": {
+                "has_profile": profile is not None,
+                "license_count": len(profile.licenses) if profile else 0,
+                "has_image": bool(profile and profile.image_url),
+            },
+        }
+    data = coordinator.data
 
     status_counts = {status.name: 0 for status in MatchStatus}
     for match in data.matches if data else ():
@@ -44,13 +74,7 @@ async def async_get_config_entry_diagnostics(
             "live_interval_s": coordinator.live_interval,
             "events_enabled": coordinator.events_enabled,
         },
-        "auth": {
-            "signing_available": auth.signing_available,
-            "has_session_secret": auth.has_session_secret,
-            "token_expires_at": (
-                auth.token_expires_at.isoformat() if auth.token_expires_at else None
-            ),
-        },
+        "auth": auth_info,
         # Delad klient: räknarna gäller alla Innebandy-poster tillsammans.
         "api_stats_shared": asdict(client.stats),
         "data": {

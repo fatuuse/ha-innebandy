@@ -7,6 +7,7 @@ tidigare låg i entity-properties och flyttades hit för att bli testbar.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -15,6 +16,7 @@ from custom_components.innebandy.const import (
     ChangeType,
     EventType,
     MatchStatus,
+    ObjectType,
     Outcome,
 )
 from custom_components.innebandy.models import (
@@ -623,3 +625,137 @@ def test_handelser_far_lag_fran_hemma_borta():
     data = summaries.build_ibis_data([live], NOW, details={live.match_id: detail})
     assert data.live_attributes["last_goal"] == "Spelare B (Testlag B)"
     assert data.live_attributes["penalties_home"] == 1
+
+
+def test_stats_url():
+    assert (
+        summaries.stats_url(ObjectType.TEAM, 44, 111111)
+        == "https://stats.innebandy.se/sasong/44/lag/111111/spelprogram"
+    )
+    assert (
+        summaries.stats_url(ObjectType.VENUE, 44, 222222)
+        == "https://stats.innebandy.se/sasong/44/anlaggning/222222"
+    )
+    assert (
+        summaries.stats_url(ObjectType.PLAYER, 0, 444444)
+        == "https://stats.innebandy.se/spelare/444444"
+    )
+
+
+def test_parse_player_ref():
+    assert summaries.parse_player_ref("444444") == 444444
+    assert summaries.parse_player_ref(" 444444 ") == 444444
+    assert (
+        summaries.parse_player_ref("https://stats.innebandy.se/spelare/444444")
+        == 444444
+    )
+    assert summaries.parse_player_ref("stats.innebandy.se/spelare/444444/") == 444444
+    assert (
+        summaries.parse_player_ref("https://stats.innebandy.se/spelare/444444?x=1")
+        == 444444
+    )
+    assert summaries.parse_player_ref("") is None
+    assert summaries.parse_player_ref("abc") is None
+    assert summaries.parse_player_ref("0") is None
+    assert summaries.parse_player_ref("https://stats.innebandy.se/lag/444444") is None
+
+
+def test_build_player_data():
+    from custom_components.innebandy.models import PlayerLicense, PlayerProfile
+
+    profile = PlayerProfile(
+        player_id=444444,
+        name="Spelare Test",
+        club="Testklubb IF",
+        matches=12,
+        goals=5,
+        assists=3,
+        points=8,
+        penalty_minutes=2,
+        licenses=(
+            PlayerLicense(
+                44,
+                "2026/27",
+                "Testklubb IF",
+                "https://example.invalid/l.png",
+                "Testlicens",
+            ),
+        ),
+    )
+    data = summaries.build_player_data(profile)
+    assert data.club_attributes == {
+        "license": "Testlicens",
+        "license_season": "2026/27",
+        "seasons": ["2026/27"],
+    }
+    assert data.points_attributes["goals"] == 5
+    assert data.points_attributes["penalty_minutes"] == 2
+    assert data.club_logo == "https://example.invalid/l.png"
+
+    empty = summaries.build_player_data(replace(profile, licenses=()))
+    assert empty.club_attributes["license"] is None
+    assert empty.club_logo is None
+
+
+def test_build_player_data_karriar():
+    from custom_components.innebandy.models import CareerRow, PlayerProfile
+
+    def row(season_id: int, cid: int, matches: int, goals: int | None, current: bool):
+        return CareerRow(
+            season_id=season_id,
+            season=f"S{season_id}",
+            competition_id=cid,
+            competition=f"Serie {cid}",
+            team_id=111111,
+            team="Testlag A" if cid % 2 else "Testlag B",
+            matches=matches,
+            goals=goals,
+            assists=None,
+            points=goals,
+            penalty_minutes=None,
+            current=current,
+        )
+
+    profile = PlayerProfile(444444, "Spelare Test", "Testklubb IF", 12, 0, 0, 0, 0)
+    career = (
+        row(44, 900001, 5, None, True),
+        row(44, 900002, 4, None, True),
+        row(43, 900003, 3, 2, False),
+    )
+    data = summaries.build_player_data(profile, career)
+    assert data.season == "S44"
+    assert data.season_matches == 9
+    assert data.season_points is None  # förs inte
+    assert data.season_attributes["teams"] == ["Testlag A", "Testlag B"]
+    competitions = data.season_attributes["competitions"]
+    assert isinstance(competitions, list)
+    assert len(competitions) == 2
+    assert data.points_attributes["career"] == [
+        {"season": "S44", "matches": 9, "goals": None, "assists": None, "points": None},
+        {"season": "S43", "matches": 3, "goals": 2, "assists": None, "points": 2},
+    ]
+
+    # Ingen säsong markerad som aktuell: den senaste används.
+    old = tuple(replace(r, current=False) for r in career)
+    assert summaries.build_player_data(profile, old).season_matches == 9
+
+    empty = summaries.build_player_data(profile)
+    assert empty.season is None
+    assert empty.season_matches is None
+
+
+def test_search_label_spelare_visar_sasong_men_inte_alder():
+    result = {
+        "ObjectID": 444444,
+        "Name": "Spelare Test",
+        "SecondaryObjectName": "Testklubb IF",
+        "ExtendedObjectInformation": {
+            "Age": 11,
+            "BirthYear": 2015,
+            "LastActiveSeasonName": "2026/27",
+        },
+    }
+    label = summaries.search_label(result, None)
+    assert label == "Spelare Test – Testklubb IF (2026/27) #444444"
+    assert "2015" not in label
+    assert "11" not in label

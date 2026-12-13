@@ -22,9 +22,11 @@ from .auth import IbisAuth
 from .const import API_BASE, SEARCH_URL, SEASONS_URL, ObjectTypeId
 from .exceptions import IbisApiError, IbisConnectionError
 from .models import (
+    CareerRow,
     EventTypeIds,
     Match,
     MatchDetail,
+    PlayerProfile,
     PlayerStats,
     Standings,
     TeamInfo,
@@ -33,6 +35,8 @@ from .parsing import (
     parse_event_type_ids,
     parse_match_detail,
     parse_matches,
+    parse_player,
+    parse_player_career,
     parse_player_stats,
     parse_standings,
     parse_team_info,
@@ -40,6 +44,9 @@ from .parsing import (
 from .summaries import filter_search_results, pick_current_season
 
 _LOGGER = logging.getLogger(__name__)
+
+# Ett vanligt efternamn ger hundratals träffar; listan i config flow begränsas.
+MAX_PLAYER_RESULTS: Final = 50
 
 SIGNATURE_REFRESH_ERROR: Final = "signature_refresh"
 TRANSIENT_STATUSES: Final = (502, 503, 504)
@@ -374,6 +381,10 @@ class IbisApiClient:
     async def search_teams(self, name: str) -> list[dict[str, Any]]:
         return await self._search(name, ObjectTypeId.TEAM)
 
+    async def search_players(self, name: str) -> list[dict[str, Any]]:
+        """Spelare; ObjectID är PlayerID. Senast aktiva först (API:ets ordning)."""
+        return (await self._search(name, ObjectTypeId.PERSON))[:MAX_PLAYER_RESULTS]
+
     async def _search(
         self, name: str, object_type: ObjectTypeId
     ) -> list[dict[str, Any]]:
@@ -400,6 +411,27 @@ class IbisApiClient:
     async def validate_venue(self, venue_id: int) -> str | None:
         data = await self._get(f"{API_BASE}/public/venues/{venue_id}")
         return data.get("Name") if data else None
+
+    async def get_player(self, player_id: int) -> PlayerProfile:
+        """GET /public/players/{id}. Saknad spelare ger IbisApiError(404)."""
+        raw = await self._get(f"{API_BASE}/public/players/{player_id}")
+        profile = parse_player(raw)
+        if profile is None:
+            raise IbisApiError(404, "player not found")
+        _LOGGER.debug(
+            "Spelare %d: %d matcher, %d licenser",
+            player_id,
+            profile.matches,
+            len(profile.licenses),
+        )
+        return profile
+
+    async def get_player_career(self, player_id: int) -> tuple[CareerRow, ...]:
+        """GET /public/players/{id}/career. Saknas den blir det en tom tuple."""
+        raw = await self._get(f"{API_BASE}/public/players/{player_id}/career")
+        career = parse_player_career(raw)
+        _LOGGER.debug("Spelare %d: %d karriärrader", player_id, len(career))
+        return career
 
     async def validate_team(self, season_id: int, team_id: int) -> str | None:
         data = await self._get(f"{API_BASE}/public/seasons/{season_id}/teams/{team_id}")

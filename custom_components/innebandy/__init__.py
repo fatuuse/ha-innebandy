@@ -20,10 +20,12 @@ from .const import (
     CONF_TYPE,
     DOMAIN,
     PLATFORMS,
+    PLAYER_PLATFORMS,
     SEASON_AUTO,
     ObjectType,
 )
 from .coordinator import IbisCoordinator
+from .player_coordinator import PlayerCoordinator
 from .runtime import IbisRuntimeData, InnebandyConfigEntry
 from .services import async_setup_services
 from .shared import async_get_shared, async_release_shared_client
@@ -52,24 +54,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: InnebandyConfigEntry) ->
 
     shared = async_get_shared(hass, entry.entry_id)
     entry.async_on_unload(lambda: async_release_shared_client(hass, entry.entry_id))
-    coordinator = IbisCoordinator(
-        hass,
-        entry,
-        shared.client,
-        object_type=object_type,
-        object_id=object_id,
-        object_name=entry.data.get(CONF_OBJECT_NAME, str(object_id)),
-        season_id=entry.options.get(CONF_SEASON_ID, SEASON_AUTO),
-        players=frozenset(entry.options.get(CONF_PLAYERS, [])),
-        live_interval=entry.options.get(CONF_LIVE_INTERVAL),
-        events_enabled=entry.options.get(CONF_EVENTS),
-        dedupe=shared.dedupe,
-    )
+    name = entry.data.get(CONF_OBJECT_NAME, str(object_id))
+    coordinator: IbisCoordinator | PlayerCoordinator
+    if object_type is ObjectType.PLAYER:
+        coordinator = PlayerCoordinator(hass, entry, shared.client, object_id, name)
+    else:
+        coordinator = IbisCoordinator(
+            hass,
+            entry,
+            shared.client,
+            object_type=object_type,
+            object_id=object_id,
+            object_name=name,
+            season_id=entry.options.get(CONF_SEASON_ID, SEASON_AUTO),
+            players=frozenset(entry.options.get(CONF_PLAYERS, [])),
+            live_interval=entry.options.get(CONF_LIVE_INTERVAL),
+            events_enabled=entry.options.get(CONF_EVENTS),
+            dedupe=shared.dedupe,
+        )
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = IbisRuntimeData(coordinator=coordinator)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
     return True
 
 
@@ -81,7 +88,14 @@ async def _async_update_listener(
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: InnebandyConfigEntry) -> bool:
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return await hass.config_entries.async_unload_platforms(entry, _platforms(entry))
+
+
+def _platforms(entry: InnebandyConfigEntry) -> list[str]:
+    """Spelare har bara sensorer; hallar och lag även kalender och händelser."""
+    if entry.data.get(CONF_TYPE) == ObjectType.PLAYER:
+        return PLAYER_PLATFORMS
+    return PLATFORMS
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: InnebandyConfigEntry) -> bool:

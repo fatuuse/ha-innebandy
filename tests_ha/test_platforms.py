@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -246,3 +247,68 @@ async def test_slutsignal_skickas_en_gang_for_lag_och_hall(
     await hass.async_block_till_done()
 
     assert [e.data["type"] for e in events] == ["match_ended"]
+
+
+async def test_spelare_ger_bara_sensorer(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Spelare Test",
+        unique_id="player_444444",
+        data={
+            CONF_TYPE: "player",
+            CONF_OBJECT_ID: 444444,
+            CONF_OBJECT_NAME: "Spelare Test",
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+    states = hass.states.async_all()
+    assert {s.domain for s in states} == {"sensor"}
+    points = hass.states.get("sensor.spelare_test_points")
+    assert points is not None
+    assert points.state == "8"
+    assert points.attributes["goals"] == 5
+    club = hass.states.get("sensor.spelare_test_club")
+    assert club is not None
+    assert club.state == "Testklubb IF"
+    assert club.attributes["seasons"] == ["2026/27", "2025/26"]
+    season = hass.states.get("sensor.spelare_test_matches_this_season")
+    assert season is not None
+    assert season.state == "5"
+    assert season.attributes["season"] == "2026/27"
+    assert season.attributes["teams"] == ["Testlag A"]
+    assert entry.runtime_data.coordinator.update_interval == timedelta(hours=24)
+    mock_api["get_venue_matches"].assert_not_awaited()
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_ny_sasong_tas_upp_utan_omstart(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    entry = _team_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data.coordinator
+    assert coordinator.season_id == 44
+
+    # Månadskontrollen är inte förfallen: säsongen hämtas inte igen.
+    mock_api["get_current_season"].reset_mock()
+    await coordinator.async_refresh()
+    mock_api["get_current_season"].assert_not_awaited()
+
+    mock_api["get_current_season"].return_value = 45
+    coordinator._season_due_at = 0.0
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert coordinator.season_id == 45
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device is not None
+    assert device.configuration_url is not None
+    assert "/sasong/45/" in device.configuration_url

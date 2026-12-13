@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, TypeVar
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -23,6 +24,7 @@ from .const import (
     POLL_INTERVAL_IDLE,
     POLL_PROFILES,
     SEASON_AUTO,
+    SEASON_CHECK_INTERVAL,
     SLOW_REFRESH_INTERVAL,
     SLOW_RETRY_INTERVAL,
     ObjectType,
@@ -50,6 +52,7 @@ from .summaries import (
     next_update_seconds,
     penalty_events,
     schedule_changes,
+    stats_url,
     status_events,
 )
 
@@ -99,7 +102,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         )
         self.client = client
         self.object_type = object_type
-        self._object_id = object_id
+        self.object_id = object_id
         self.team_id = object_id if object_type is ObjectType.TEAM else None
         self.object_name = object_name
         self._season_option = season_id
@@ -114,6 +117,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._not_found_issue_id = f"object_not_found_{entry.entry_id}"
 
         self._last_full_fetch = 0.0
+        # När automatisk säsong ska kontrolleras igen (monotonic), None = aldrig.
+        self._season_due_at: float | None = None
         self._slow_fetched_at: float | None = None
         self._standings: dict[int, Standings] = {}
         self._player_stats: dict[int, PlayerStats] = {}
@@ -132,12 +137,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
     async def _async_setup(self) -> None:
         """Körs en gång före första uppdateringen."""
         if self._season_option == SEASON_AUTO:
-            try:
-                season = await self.client.get_current_season()
-            except IbisError as err:
-                _LOGGER.debug("Säsong kunde inte hämtas: %s", type(err).__name__)
-                season = None
-            self.season_id = season or CURRENT_SEASON_ID
+            self.season_id = await self._fetch_season() or CURRENT_SEASON_ID
             _LOGGER.debug("Använder säsong %d", self.season_id)
         if self.client.auth.signing_available:
             ir.async_delete_issue(self.hass, DOMAIN, "signing_missing")
@@ -152,9 +152,54 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             translation_key="signing_missing",
         )
 
+    async def _fetch_season(self) -> int | None:
+        """Aktuell säsong från API:et och när den ska kontrolleras nästa gång."""
+        try:
+            season = await self.client.get_current_season()
+        except IbisError as err:
+            _LOGGER.debug("Säsong kunde inte hämtas: %s", type(err).__name__)
+            season = None
+        delay = SEASON_CHECK_INTERVAL if season else SLOW_RETRY_INTERVAL
+        self._season_due_at = time.monotonic() + delay
+        return season
+
+    async def _refresh_season_if_due(self) -> None:
+        """Byt till ny säsong när API:et har bytt (automatisk säsong)."""
+        if self._season_due_at is None or time.monotonic() < self._season_due_at:
+            return
+        season = await self._fetch_season()
+        if not season or season == self.season_id:
+            return
+        _LOGGER.debug("Ny säsong %d (tidigare %d)", season, self.season_id)
+        self.season_id = season
+        # Allt som hör till förra säsongen hämtas om.
+        self._last_full_fetch = 0.0
+        self._slow_fetched_at = None
+        self._standings = {}
+        self._player_stats = {}
+        self._team_info = None
+        self._details = {}
+        self._update_device_url()
+
+    @callback
+    def _update_device_url(self) -> None:
+        """Länken Besök pekar på aktuell säsong."""
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device(
+            identifiers={(DOMAIN, self.config_entry.entry_id)}
+        )
+        if device is not None:
+            registry.async_update_device(
+                device.id,
+                configuration_url=stats_url(
+                    self.object_type, self.season_id, self.object_id
+                ),
+            )
+
     # ------------------------------------------------------------ update
 
     async def _async_update_data(self) -> IbisData:
+        await self._refresh_season_if_due()
         requests_before = self.client.stats.requests
         previous = self.data.matches if self.data else ()
         now = dt_util.utcnow()
@@ -242,12 +287,10 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
 
         if self.object_type is ObjectType.VENUE:
             matches = await self.client.get_venue_matches(
-                self.season_id, self._object_id
+                self.season_id, self.object_id
             )
         else:
-            matches = await self.client.get_team_matches(
-                self.season_id, self._object_id
-            )
+            matches = await self.client.get_team_matches(self.season_id, self.object_id)
         self._last_full_fetch = time.monotonic()
         return matches
 

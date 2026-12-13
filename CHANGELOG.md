@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0] - 2026-12-13
+### Fixat
+- Automatisk säsong kontrolleras en gång per månad; ny säsong tas upp utan omstart och länken Besök uppdateras
+- Konfigurationsflödet stänger sin HTTP-session när flödet är klart eller avbryts (tidigare låg en session kvar per flöde tills Home Assistant stängdes)
+
+### Tillagt
+- Ny posttyp Spelare: sök på namn eller ange spelar-ID eller länk till spelarsidan. Sensorer för matcher och poäng denna säsong (per tävling och lag), totalt poäng, mål, assist, matcher och utvisningsminuter, karriär per säsong samt förening; två anrop per dygn
+- Enheten länkar till lagets spelprogram, hallens eller spelarens sida på stats.innebandy.se (Besök)
+
 ## [0.2.0] - 2026-12-12
 ### Ändrat
 - Lag utan match inom ett dygn uppdateras en gång per dygn (tidigare var 3:e timme) och varannan timme inom ett dygn före match (tidigare varje timme)

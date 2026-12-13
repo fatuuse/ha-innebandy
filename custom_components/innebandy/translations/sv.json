@@ -19,7 +19,14 @@
         "data": {
           "choice": "Val"
         },
-        "description": "Flera träffar kan ha samma namn. Siffran inom parentes är antal matcher denna säsong (endast hallar) och # är ID."
+        "description": "Flera träffar kan ha samma namn. # är ID. För hallar är siffran inom parentes antal matcher denna säsong; för spelare visas förening och senast aktiva säsong."
+      },
+      "player": {
+        "title": "Spelare",
+        "description": "Ange spelarens namn, spelar-ID eller länken till spelarens sida, till exempel {example_url}.",
+        "data": {
+          "player": "Namn, spelar-ID eller länk"
+        }
       }
     },
     "error": {
@@ -28,10 +35,10 @@
       "no_results": "Inga träffar. Prova ett annat sökord.",
       "empty_search": "Ange ett sökord.",
       "invalid_choice": "Ogiltigt val.",
-      "not_found": "Vald hall eller lag hittades inte."
+      "not_found": "Vald hall, lag eller spelare hittades inte."
     },
     "abort": {
-      "already_configured": "Hallen eller laget är redan konfigurerat.",
+      "already_configured": "Hallen, laget eller spelaren är redan konfigurerad.",
       "reconfigure_successful": "Omkonfigurationen lyckades."
     }
   },
@@ -50,13 +57,17 @@
     },
     "error": {
       "invalid_players": "Ange spelar-ID:n som siffror separerade med mellanslag eller komma."
+    },
+    "abort": {
+      "no_options": "Spelare har inga alternativ."
     }
   },
   "selector": {
     "object_type": {
       "options": {
         "venue": "Hall",
-        "team": "Lag"
+        "team": "Lag",
+        "player": "Spelare"
       }
     },
     "live_interval": {
@@ -70,7 +81,7 @@
   "issues": {
     "object_not_found": {
       "title": "Hittar inte {name}",
-      "description": "Innebandy-API:et kan inte längre hitta \"{name}\". Hallen eller laget kan ha bytt namn eller tagits bort. Öppna integrationen, välj ⋮ → Konfigurera om och sök på nytt."
+      "description": "Innebandy-API:et kan inte längre hitta \"{name}\". Hallen, laget eller spelaren kan ha bytt namn eller tagits bort. Öppna integrationen, välj ⋮ → Konfigurera om och sök på nytt."
     },
     "signing_missing": {
       "title": "Signeringsmodul saknas",
@@ -129,6 +140,30 @@
       },
       "squad": {
         "name": "Trupp"
+      },
+      "player_points": {
+        "name": "Poäng"
+      },
+      "player_goals": {
+        "name": "Mål"
+      },
+      "player_assists": {
+        "name": "Assist"
+      },
+      "player_matches": {
+        "name": "Matcher"
+      },
+      "player_penalty_minutes": {
+        "name": "Utvisningsminuter"
+      },
+      "player_club": {
+        "name": "Förening"
+      },
+      "player_season_matches": {
+        "name": "Matcher denna säsong"
+      },
+      "player_season_points": {
+        "name": "Poäng denna säsong"
       }
     },
     "event": {

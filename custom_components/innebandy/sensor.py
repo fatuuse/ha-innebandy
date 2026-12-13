@@ -16,13 +16,15 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
+from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import Outcome
 from .coordinator import IbisCoordinator
-from .entity import IbisEntity
-from .models import AttrValue, IbisData
+from .entity import IbisEntity, PlayerEntity
+from .models import AttrValue, IbisData, PlayerData
+from .player_coordinator import PlayerCoordinator
 from .runtime import InnebandyConfigEntry
 
 PARALLEL_UPDATES: Final = 0
@@ -90,6 +92,11 @@ async def async_setup_entry(
     tävlingar som tillkommer under säsongen. Spelarsensorer skapas för
     spelarna i alternativen."""
     coordinator = entry.runtime_data.coordinator
+    if isinstance(coordinator, PlayerCoordinator):
+        async_add_entities(
+            PlayerProfileSensor(coordinator, desc) for desc in PLAYER_SENSORS
+        )
+        return
     is_team = coordinator.team_id is not None
     entities: list[SensorEntity] = [
         IbisSensor(coordinator, desc)
@@ -206,3 +213,97 @@ class IbisPlayerSensor(IbisEntity, SensorEntity):
     @property
     def entity_picture(self) -> str | None:
         return self.coordinator.data.player_pictures.get(self._player_id)
+
+
+@dataclass(frozen=True, kw_only=True)
+class PlayerSensorEntityDescription(SensorEntityDescription):
+    """Värde, attribut och bild – alla läses ur PlayerData."""
+
+    value_fn: Callable[[PlayerData], str | int | None]
+    attributes_fn: Callable[[PlayerData], dict[str, AttrValue]] = lambda _: {}
+    picture_fn: Callable[[PlayerData], str | None] = lambda _: None
+
+
+PLAYER_SENSORS: Final[tuple[PlayerSensorEntityDescription, ...]] = (
+    PlayerSensorEntityDescription(
+        key="season_matches",
+        translation_key="player_season_matches",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.season_matches,
+        attributes_fn=lambda d: d.season_attributes,
+    ),
+    PlayerSensorEntityDescription(
+        key="season_points",
+        translation_key="player_season_points",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.season_points,
+    ),
+    PlayerSensorEntityDescription(
+        key="points",
+        translation_key="player_points",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.profile.points,
+        attributes_fn=lambda d: d.points_attributes,
+        picture_fn=lambda d: d.profile.image_url,
+    ),
+    PlayerSensorEntityDescription(
+        key="goals",
+        translation_key="player_goals",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.profile.goals,
+    ),
+    PlayerSensorEntityDescription(
+        key="assists",
+        translation_key="player_assists",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.profile.assists,
+    ),
+    PlayerSensorEntityDescription(
+        key="matches",
+        translation_key="player_matches",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.profile.matches,
+    ),
+    PlayerSensorEntityDescription(
+        key="penalty_minutes",
+        translation_key="player_penalty_minutes",
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=lambda d: d.profile.penalty_minutes,
+    ),
+    PlayerSensorEntityDescription(
+        key="club",
+        translation_key="player_club",
+        value_fn=lambda d: d.profile.club or None,
+        attributes_fn=lambda d: d.club_attributes,
+        picture_fn=lambda d: d.club_logo,
+    ),
+)
+
+
+class PlayerProfileSensor(PlayerEntity, SensorEntity):
+    """Sensor för en bevakad spelare."""
+
+    entity_description: PlayerSensorEntityDescription
+    # Karriär- och tävlingslistor kan vara långa: sparas inte i historiken.
+    _unrecorded_attributes = frozenset({"career", "competitions"})
+
+    def __init__(
+        self,
+        coordinator: PlayerCoordinator,
+        description: PlayerSensorEntityDescription,
+    ) -> None:
+        super().__init__(coordinator, description.key)
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> str | int | None:
+        return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, AttrValue]:
+        return self.entity_description.attributes_fn(self.coordinator.data)
+
+    @property
+    def entity_picture(self) -> str | None:
+        return self.entity_description.picture_fn(self.coordinator.data)

@@ -23,6 +23,7 @@ TOKEN_EXPIRY_BUFFER: Final = 120  # sekunder
 CURRENT_SEASON_ID: Final = 44  # fallback om säsongen inte kan hämtas
 SEASON_AUTO: Final = 0  # options-värde: hämta aktuell säsong från API:et
 SEASONS_URL: Final = f"{API_BASE}/public/seasons"
+STATS_BASE: Final = "https://stats.innebandy.se"
 
 # Under aktiv match görs ändå en full hämtning minst så här ofta (sekunder).
 POLL_INTERVAL_IDLE: Final = 900
@@ -46,6 +47,7 @@ CONF_SEASON_ID: Final = "season_id"
 # Plattformsnamn. Hålls som vanlig sträng (inte homeassistant.const.Platform)
 # eftersom denna modul importeras av de HA-fria testbara modulerna.
 PLATFORMS: Final[list[str]] = ["calendar", "event", "sensor"]
+PLAYER_PLATFORMS: Final[list[str]] = ["sensor"]
 
 
 class ObjectType(StrEnum):
@@ -53,6 +55,15 @@ class ObjectType(StrEnum):
 
     VENUE = "venue"
     TEAM = "team"
+    PLAYER = "player"
+
+
+# Automatisk säsong kontrolleras en gång per månad (nytt försök efter en
+# timme vid fel), så att säsongsskiftet tas upp utan omstart.
+SEASON_CHECK_INTERVAL: Final = 30 * 24 * 3600
+
+# Spelare: statistik och licens ändras sällan, en hämtning per dygn räcker.
+PLAYER_REFRESH_INTERVAL: Final = 24 * 3600
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +110,7 @@ class ObjectTypeId(IntEnum):
 
     TEAM = 1
     VENUE = 8
-    PERSON = 47
+    PERSON = 47  # ObjectID är PlayerID (för /public/players/{id})
 
 
 class MatchStatus(IntEnum):

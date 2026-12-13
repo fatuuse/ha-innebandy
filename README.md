@@ -5,7 +5,7 @@
 > innebandy.se:s villkor – använd på eget ansvar.
 
 Visar matcher för en innebandyhall eller ett lag från stats.innebandy.se som
-kalender och sensorer i Home Assistant.
+kalender och sensorer i Home Assistant, och statistik för enskilda spelare.
 
 ## Installation (HACS)
 1. HACS → Integrationer → ⋮ → Anpassade arkiv → lägg till repot som *Integration*.
@@ -19,6 +19,9 @@ sedan via HACS och starta om Home Assistant.
 
 ## Vad den gör
 **Kalender** per hall eller lag med alla matcher för säsongen.
+
+**Länk till stats.innebandy.se:** enheten har länken *Besök* till lagets
+spelprogram eller hallens sida för säsongen.
 
 **Sensorer**
 | Sensor | Värde | Attribut i urval |
@@ -39,6 +42,21 @@ tävling under säsongen kräver omladdning av integrationen.
 avspark, mål, assist, utvisning, periodpaus, periodstart, slutsignal och
 matchändring. Kan väljas direkt i automationsredigeraren (Utlösare → Entitet
 → Händelse); attributen innehåller match, ställning, spelare och lag.
+
+**Spelare**
+Välj *Spelare* när integrationen läggs till och sök på namn, ange spelar-ID
+eller klistra in länken till spelarsidan (`https://stats.innebandy.se/spelare/<id>`).
+Träfflistan visar förening och senast aktiva säsong.
+Sensorer:
+- Matcher denna säsong, med lag och tävlingar (matcher, mål, assist, poäng
+  per tävling) som attribut, och Poäng denna säsong.
+- Totalt: poäng (med karriären per säsong som attribut), mål, assist,
+  matcher och utvisningsminuter.
+- Förening, med licenstyp och säsonger som attribut.
+
+I ungdomsserier förs ofta inga mål eller assist; då är poängsensorn för
+säsongen okänd. Ålder och födelseår hämtas inte till Home Assistant.
+Uppdateras en gång per dygn (två anrop).
 
 **Event**
 - Alla event innehåller `entry_id`, `name` (lagets/hallens namn) och
@@ -70,7 +88,8 @@ en gång på eventbussen; händelseentiteterna utlöses per post.
   var 3:e uppdatering (lag). Kan stängas av.
 - Tabell och spelarstatistik: vid start och direkt efter slutsignal.
 
-**Alternativ** (kugghjulet): säsongs-ID (0 = automatiskt) och, för lag,
+**Alternativ** (kugghjulet): säsongs-ID (0 = automatiskt; kontrolleras en
+gång per månad, så att ny säsong tas upp utan omstart) och, för lag,
 uppdateringsintervall under match, matchhändelser på/av och spelar-ID:n att följa.
 Byt hall/lag: ⋮ → *Konfigurera om*.
 
@@ -83,6 +102,15 @@ Integrationen använder IBIS API v2 (api.innebandy.se). Specen finns här:
 ## Tider
 Matchtider från API:et saknar tidszon och tolkas som svensk lokal tid
 (Europe/Stockholm) samt normaliseras till UTC internt.
+
+## Begränsningar
+- API:et är inte officiellt och kan ändras utan förvarning.
+- Med automatisk säsong kan det dröja upp till en månad innan en ny säsong
+  används. Starta om integrationen eller välj säsongs-ID i alternativen för
+  att byta direkt. Tabellsensorer från förra säsongen blir okända och kan
+  tas bort.
+- I ungdomsserier förs ofta inga mål, assist eller tabeller.
+- Spelare uppdateras en gång per dygn och får inga matchhändelser.
 
 ## Felsökning
 - **Debugloggning:** Inställningar → Enheter & tjänster → Innebandy → ⋮ →
