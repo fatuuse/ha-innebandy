@@ -19,7 +19,14 @@
         "data": {
           "choice": "Choice"
         },
-        "description": "Several results can have the same name. The number in parentheses is the number of matches this season (venues only), and # is the ID."
+        "description": "Several results can have the same name. # is the ID. For venues the number in parentheses is the number of matches this season; for players the club and the last active season are shown."
+      },
+      "player": {
+        "title": "Player",
+        "description": "Enter the player's name, player ID or the link to the player's page on stats.innebandy.se, for example https://stats.innebandy.se/spelare/123456.",
+        "data": {
+          "player": "Name, player ID or link"
+        }
       }
     },
     "error": {
@@ -28,10 +35,10 @@
       "no_results": "No results. Try another search term.",
       "empty_search": "Enter a search term.",
       "invalid_choice": "Invalid choice.",
-      "not_found": "The selected venue or team could not be found."
+      "not_found": "The selected venue, team or player could not be found."
     },
     "abort": {
-      "already_configured": "This venue or team is already configured.",
+      "already_configured": "This venue, team or player is already configured.",
       "reconfigure_successful": "Reconfiguration successful."
     }
   },
@@ -50,13 +57,17 @@
     },
     "error": {
       "invalid_players": "Enter player IDs as numbers separated by space or comma."
+    },
+    "abort": {
+      "no_options": "Players have no options."
     }
   },
   "selector": {
     "object_type": {
       "options": {
         "venue": "Venue",
-        "team": "Team"
+        "team": "Team",
+        "player": "Player"
       }
     },
     "live_interval": {
@@ -70,7 +81,7 @@
   "issues": {
     "object_not_found": {
       "title": "{name} not found",
-      "description": "The Innebandy API can no longer find \"{name}\". The venue or team may have been renamed or removed. Open the integration, choose ⋮ → Reconfigure and search again."
+      "description": "The Innebandy API can no longer find \"{name}\". The venue, team or player may have been renamed or removed. Open the integration, choose ⋮ → Reconfigure and search again."
     },
     "signing_missing": {
       "title": "Signing module missing",
@@ -129,6 +140,30 @@
       },
       "squad": {
         "name": "Squad"
+      },
+      "player_points": {
+        "name": "Points"
+      },
+      "player_goals": {
+        "name": "Goals"
+      },
+      "player_assists": {
+        "name": "Assists"
+      },
+      "player_matches": {
+        "name": "Matches"
+      },
+      "player_penalty_minutes": {
+        "name": "Penalty minutes"
+      },
+      "player_club": {
+        "name": "Club"
+      },
+      "player_season_matches": {
+        "name": "Matches this season"
+      },
+      "player_season_points": {
+        "name": "Points this season"
       }
     },
     "event": {
