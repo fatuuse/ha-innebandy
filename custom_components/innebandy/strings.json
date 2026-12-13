@@ -23,7 +23,7 @@
       },
       "player": {
         "title": "Player",
-        "description": "Enter the player's name, player ID or the link to the player's page on stats.innebandy.se, for example https://stats.innebandy.se/spelare/123456.",
+        "description": "Enter the player's name, player ID or the link to the player's page, for example {example_url}.",
         "data": {
           "player": "Name, player ID or link"
         }
