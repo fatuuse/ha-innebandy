@@ -9,6 +9,8 @@ from custom_components.innebandy.parsing import (
     parse_match,
     parse_match_detail,
     parse_matches,
+    parse_player,
+    parse_player_career,
     parse_player_stats,
     parse_standings,
     parse_team_info,
@@ -354,3 +356,111 @@ def test_mal_utan_lagnamn_far_lag_fran_stallningen():
         ("Spelare A", "", True),
     ]
     assert detail.penalties[0].is_home_team is True
+
+
+PLAYER_RAW = {
+    "PlayerID": 444444,
+    "PersonID": 555555,
+    "TeamID": 0,
+    "Name": "Spelare Test ",
+    "Age": 11,
+    "BirthYear": 2015,
+    "ShirtNo": None,
+    "Position": "",
+    "Captain": False,
+    "ImageUrl": None,
+    "Matches": 12,
+    "Goals": 5,
+    "Assists": 3,
+    "Points": 8,
+    "PenaltyMinutes": 2,
+    "LicensedAssociationName": "Testklubb IF",
+    "LicenseHistory": [
+        {
+            "SeasonID": 43,
+            "SeasonName": "2025/26",
+            "AssociationName": "Testklubb IF",
+            "AssociationLogotypeUrl": "https://example.invalid/logo.png",
+            "LicenseTypeName": "Testlicens A",
+        },
+        {
+            "SeasonID": 44,
+            "SeasonName": "2026/27",
+            "AssociationName": "Testklubb IF",
+            "AssociationLogotypeUrl": "https://example.invalid/logo.png",
+            "LicenseTypeName": "Testlicens B",
+        },
+    ],
+}
+
+
+def test_parse_player():
+    player = parse_player(PLAYER_RAW)
+    assert player is not None
+    assert player.player_id == 444444
+    assert player.name == "Spelare Test"
+    assert player.club == "Testklubb IF"
+    assert (player.matches, player.goals, player.assists, player.points) == (
+        12,
+        5,
+        3,
+        8,
+    )
+    assert player.penalty_minutes == 2
+    assert player.number is None
+    # Senaste säsongen först.
+    assert [lic.season for lic in player.licenses] == ["2026/27", "2025/26"]
+    assert player.current_license is not None
+    assert player.current_license.license_type == "Testlicens B"
+    # Ålder, födelseår och person-ID sparas inte.
+    fields = set(player.__dataclass_fields__)
+    assert not fields & {"age", "birth_year", "person_id"}
+
+
+def test_parse_player_ogiltig():
+    assert parse_player(None) is None
+    assert parse_player({"PlayerID": 0}) is None
+
+
+def _career_row(season_id: int, competition_id: int, **kw: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "PlayerID": 444444,
+        "SeasonID": season_id,
+        "Season": f"20{season_id - 18}/{season_id - 17}",
+        "CompetitionID": competition_id,
+        "Competition": f"Testserien {competition_id} ",
+        "TeamID": 111111,
+        "Team": "Testlag A ",
+        "Matches": 3,
+        "Goals": None,
+        "Assists": None,
+        "Points": None,
+        "PenaltyMinutes": None,
+        "CurrentSeason": season_id == 44,
+    }
+    row.update(kw)
+    return row
+
+
+def test_parse_player_career():
+    raw = {
+        "PlayerCareerRows": [
+            _career_row(43, 900003),
+            _career_row(44, 900002, Goals=2, Points=3, Assists=1),
+            _career_row(44, 900001),
+        ]
+    }
+    rows = parse_player_career(raw)
+    assert [(r.season_id, r.competition_id) for r in rows] == [
+        (44, 900001),
+        (44, 900002),
+        (43, 900003),
+    ]
+    assert rows[0].competition == "Testserien 900001"
+    assert rows[0].team == "Testlag A"
+    assert rows[0].goals is None
+    assert rows[1].goals == 2
+    assert rows[0].current
+    assert not rows[2].current
+    assert parse_player_career(None) == ()
+    assert parse_player_career({"PlayerCareerRows": None}) == ()
