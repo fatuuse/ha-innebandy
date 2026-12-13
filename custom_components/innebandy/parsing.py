@@ -11,11 +11,14 @@ from zoneinfo import ZoneInfo
 
 from .const import CURRENT_SEASON_ID, MatchStatus
 from .models import (
+    CareerRow,
     EventTypeIds,
     GoalEvent,
     Match,
     MatchDetail,
     PenaltyEvent,
+    PlayerLicense,
+    PlayerProfile,
     PlayerStats,
     SquadPlayer,
     Standings,
@@ -381,3 +384,73 @@ def parse_team_info(raw: Any) -> TeamInfo:
         if isinstance(t, dict) and t.get("Name")
     ]
     return TeamInfo(competitions, tuple(players), tuple(leaders))
+
+
+def parse_player(raw: Any) -> PlayerProfile | None:
+    """Spelare med statistik och licenser, senaste säsongen först.
+
+    Ålder, födelseår och person-ID läses aldrig.
+    """
+    if not isinstance(raw, dict) or not (
+        player_id := _optional_id(raw.get("PlayerID"))
+    ):
+        return None
+    licenses = [
+        PlayerLicense(
+            season_id=_int(lic.get("SeasonID")),
+            season=str(lic.get("SeasonName") or "").strip(),
+            club=str(lic.get("AssociationName") or "").strip(),
+            club_logo=lic.get("AssociationLogotypeUrl") or None,
+            license_type=str(lic.get("LicenseTypeName") or "").strip(),
+        )
+        for lic in raw.get("LicenseHistory") or []
+        if isinstance(lic, dict)
+    ]
+    licenses.sort(key=lambda lic: lic.season_id, reverse=True)
+    club = str(
+        raw.get("LicensedAssociationName") or (licenses[0].club if licenses else "")
+    ).strip()
+    return PlayerProfile(
+        player_id=player_id,
+        name=str(raw.get("Name") or player_id).strip(),
+        club=club,
+        matches=_int(raw.get("Matches")),
+        goals=_int(raw.get("Goals")),
+        assists=_int(raw.get("Assists")),
+        points=_int(raw.get("Points")),
+        penalty_minutes=_int(raw.get("PenaltyMinutes")),
+        number=_optional_id(raw.get("ShirtNo")),
+        position=str(raw.get("Position") or "").strip(),
+        captain=bool(raw.get("Captain")),
+        image_url=raw.get("ImageUrl") or None,
+        licenses=tuple(licenses),
+    )
+
+
+def _optional_int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def parse_player_career(raw: Any) -> tuple[CareerRow, ...]:
+    """Spelarens tävlingar per säsong, senaste säsongen först."""
+    rows_raw = raw.get("PlayerCareerRows") if isinstance(raw, dict) else None
+    rows = [
+        CareerRow(
+            season_id=_int(row.get("SeasonID")),
+            season=str(row.get("Season") or "").strip(),
+            competition_id=_int(row.get("CompetitionID")),
+            competition=str(row.get("Competition") or "").strip(),
+            team_id=_optional_id(row.get("TeamID")),
+            team=str(row.get("Team") or "").strip(),
+            matches=_int(row.get("Matches")),
+            goals=_optional_int(row.get("Goals")),
+            assists=_optional_int(row.get("Assists")),
+            points=_optional_int(row.get("Points")),
+            penalty_minutes=_optional_int(row.get("PenaltyMinutes")),
+            current=bool(row.get("CurrentSeason")),
+        )
+        for row in rows_raw or []
+        if isinstance(row, dict)
+    ]
+    rows.sort(key=lambda r: (-r.season_id, r.competition))
+    return tuple(rows)

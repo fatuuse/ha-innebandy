@@ -8,7 +8,7 @@ resultatet (IbisData).
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -20,15 +20,18 @@ from .const import (
     POLL_INTERVAL_MIN,
     POLL_INTERVAL_NEAR,
     PRE_MATCH_WINDOW,
+    STATS_BASE,
     ChangeType,
     EventType,
     MatchStatus,
+    ObjectType,
     Outcome,
 )
 from .models import (
     AttrRow,
     AttrValue,
     CalendarEntry,
+    CareerRow,
     GoalEvent,
     IbisData,
     IbisEvent,
@@ -36,6 +39,8 @@ from .models import (
     MatchChange,
     MatchDetail,
     PenaltyEvent,
+    PlayerData,
+    PlayerProfile,
     PlayerStats,
     Standings,
     StandingsRow,
@@ -322,6 +327,7 @@ def search_label(result: Mapping[str, Any], match_count: int | None) -> str:
 
     Flera hallar kan heta likadant, så etiketten visar även relaterat
     objekt (t.ex. ort eller förening), antal matcher i säsongen och ID.
+    För spelare visas senast aktiva säsong; ålder och födelseår visas inte.
     """
     name = str(result.get("Name") or result.get("ObjectID"))
     parts = [name]
@@ -330,6 +336,12 @@ def search_label(result: Mapping[str, Any], match_count: int | None) -> str:
         parts.append(f"– {secondary.strip()}")
     if match_count is not None:
         parts.append(f"({match_count})")
+    extended = result.get("ExtendedObjectInformation")
+    season = (
+        extended.get("LastActiveSeasonName") if isinstance(extended, dict) else None
+    )
+    if isinstance(season, str) and season.strip():
+        parts.append(f"({season.strip()})")
     parts.append(f"#{result.get('ObjectID')}")
     return " ".join(parts)
 
@@ -687,3 +699,103 @@ def newly_finished(old: Iterable[Match], new: Iterable[Match]) -> bool:
     """True om någon match blivit avslutad sedan förra uppdateringen."""
     before = {m.match_id: m.is_finished for m in old}
     return any(m.is_finished and before.get(m.match_id) is False for m in new)
+
+
+def stats_url(object_type: ObjectType, season_id: int, object_id: int) -> str:
+    """Länk till lagets spelprogram, hallens eller spelarens sida på
+    stats.innebandy.se."""
+    if object_type is ObjectType.TEAM:
+        return f"{STATS_BASE}/sasong/{season_id}/lag/{object_id}/spelprogram"
+    if object_type is ObjectType.PLAYER:
+        return f"{STATS_BASE}/spelare/{object_id}"
+    return f"{STATS_BASE}/sasong/{season_id}/anlaggning/{object_id}"
+
+
+_PLAYER_REF: Final = re.compile(r"^(?:.*/spelare/)?(\d+)/?(?:[?#].*)?$")
+
+
+def parse_player_ref(text: str) -> int | None:
+    """Spelar-ID ur ett ID eller en länk som .../spelare/123456."""
+    match = _PLAYER_REF.match(text.strip())
+    if match is None:
+        return None
+    player_id = int(match.group(1))
+    return player_id if player_id > 0 else None
+
+
+def _sum_or_none(values: Iterable[int | None]) -> int | None:
+    """Summa, eller None om inget värde förs."""
+    known = [v for v in values if v is not None]
+    return sum(known) if known else None
+
+
+def build_player_data(
+    profile: PlayerProfile, career: Sequence[CareerRow] = ()
+) -> PlayerData:
+    """Attribut för spelarens sensorer.
+
+    Aktuell säsong är den som API:et markerar som aktuell, annars den senaste.
+    """
+    season_rows = [r for r in career if r.current]
+    if not season_rows and career:
+        latest = max(r.season_id for r in career)
+        season_rows = [r for r in career if r.season_id == latest]
+    competitions: list[AttrRow] = [
+        {
+            "competition": r.competition,
+            "team": r.team,
+            "matches": r.matches,
+            "goals": r.goals,
+            "assists": r.assists,
+            "points": r.points,
+            "penalty_minutes": r.penalty_minutes,
+        }
+        for r in season_rows
+    ]
+    season_attributes: dict[str, AttrValue] = {
+        "season": season_rows[0].season if season_rows else None,
+        "goals": _sum_or_none(r.goals for r in season_rows),
+        "assists": _sum_or_none(r.assists for r in season_rows),
+        "penalty_minutes": _sum_or_none(r.penalty_minutes for r in season_rows),
+        "teams": sorted({r.team for r in season_rows if r.team}),
+        "competitions": competitions,
+    }
+    seasons: dict[int, list[CareerRow]] = {}
+    for r in career:
+        seasons.setdefault(r.season_id, []).append(r)
+    career_rows: list[AttrRow] = [
+        {
+            "season": rows[0].season,
+            "matches": sum(r.matches for r in rows),
+            "goals": _sum_or_none(r.goals for r in rows),
+            "assists": _sum_or_none(r.assists for r in rows),
+            "points": _sum_or_none(r.points for r in rows),
+        }
+        for _, rows in sorted(seasons.items(), reverse=True)
+    ]
+    current = profile.current_license
+    club_attributes: dict[str, AttrValue] = {
+        "license": current.license_type if current else None,
+        "license_season": current.season if current else None,
+        "seasons": [lic.season for lic in profile.licenses if lic.season],
+    }
+    points_attributes: dict[str, AttrValue] = {
+        "matches": profile.matches,
+        "goals": profile.goals,
+        "assists": profile.assists,
+        "penalty_minutes": profile.penalty_minutes,
+        "number": profile.number,
+        "position": profile.position or None,
+        "captain": profile.captain,
+        "career": career_rows,
+    }
+    return PlayerData(
+        profile=profile,
+        season=season_rows[0].season if season_rows else None,
+        season_matches=sum(r.matches for r in season_rows) if season_rows else None,
+        season_points=_sum_or_none(r.points for r in season_rows),
+        season_attributes=season_attributes,
+        club_attributes=club_attributes,
+        points_attributes=points_attributes,
+        club_logo=current.club_logo if current else None,
+    )

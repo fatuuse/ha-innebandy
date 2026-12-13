@@ -300,3 +300,77 @@ class IbisData:
     player_attributes: dict[int, dict[str, AttrValue]] = field(default_factory=dict)
     squad_count: int | None = None
     squad_attributes: dict[str, AttrValue] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerLicense:
+    """En licens för en säsong."""
+
+    season_id: int
+    season: str
+    club: str
+    club_logo: str | None
+    license_type: str
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerProfile:
+    """En spelare från /public/players/{id}.
+
+    Ålder, födelseår och person-ID läses aldrig.
+    """
+
+    player_id: int
+    name: str
+    club: str
+    matches: int
+    goals: int
+    assists: int
+    points: int
+    penalty_minutes: int
+    number: int | None = None
+    position: str = ""
+    captain: bool = False
+    image_url: str | None = None
+    licenses: tuple[PlayerLicense, ...] = ()
+
+    @property
+    def current_license(self) -> PlayerLicense | None:
+        """Licensen för den senaste säsongen."""
+        return self.licenses[0] if self.licenses else None
+
+
+@dataclass(frozen=True, slots=True)
+class CareerRow:
+    """En tävling i spelarens karriär (/public/players/{id}/career).
+
+    Mål, assist, poäng och utvisningsminuter är None när de inte förs
+    (vanligt i ungdomsserier).
+    """
+
+    season_id: int
+    season: str
+    competition_id: int
+    competition: str
+    team_id: int | None
+    team: str
+    matches: int
+    goals: int | None
+    assists: int | None
+    points: int | None
+    penalty_minutes: int | None
+    current: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerData:
+    """Det spelarens sensorer visar, förberäknat i coordinatorn."""
+
+    profile: PlayerProfile
+    season: str | None = None
+    season_matches: int | None = None
+    season_points: int | None = None
+    season_attributes: dict[str, AttrValue] = field(default_factory=dict)
+    club_attributes: dict[str, AttrValue] = field(default_factory=dict)
+    points_attributes: dict[str, AttrValue] = field(default_factory=dict)
+    club_logo: str | None = None

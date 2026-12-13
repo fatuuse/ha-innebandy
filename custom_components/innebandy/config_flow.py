@@ -1,7 +1,10 @@
 """Config flow: välj typ → sök på namn → välj bland träffar.
 
+Spelare läggs till med ID eller länk till spelarsidan på stats.innebandy.se.
+
 Flödet använder en egen aiohttp-session (egen cookiejar för handshake).
-HA stänger den vid avstängning; integrationen får inte stänga den själv.
+Den stängs när flödet är klart eller avbryts (async_remove), så att varje
+sökning inte lämnar en öppen session kvar.
 """
 
 from __future__ import annotations
@@ -10,6 +13,7 @@ import asyncio
 import logging
 from typing import Any, Final
 
+import aiohttp
 import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_RECONFIGURE,
@@ -45,12 +49,13 @@ from .const import (
     ObjectType,
 )
 from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError
-from .summaries import parse_player_ids, search_label
+from .summaries import parse_player_ids, parse_player_ref, search_label
 
 _LOGGER = logging.getLogger(__name__)
 
 CONF_SEARCH_TEXT: Final = "search_text"
 CONF_CHOICE: Final = "choice"
+CONF_PLAYER: Final = "player"
 # Högst så många sökträffar får ett räknat antal matcher.
 MAX_COUNTED: Final = 10
 
@@ -69,14 +74,23 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
         self._object_type: ObjectType = ObjectType.VENUE
         self._results: list[dict[str, Any]] = []
         self._client: IbisApiClient | None = None
+        self._session: aiohttp.ClientSession | None = None
         self._match_counts: dict[int, int] = {}
 
     def _api(self) -> IbisApiClient:
         """Signerad klient, en per flöde (återanvänder token och session)."""
         if self._client is None:
-            session = async_create_clientsession(self.hass)
-            self._client = IbisApiClient(session, IbisAuth(session))
+            self._session = async_create_clientsession(self.hass, auto_cleanup=False)
+            self._client = IbisApiClient(self._session, IbisAuth(self._session))
         return self._client
+
+    @callback
+    def async_remove(self) -> None:
+        """Flödet är klart eller avbrutet: stäng sessionen."""
+        if self._session is not None:
+            self._session.detach()
+            self._session = None
+        self._client = None
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -84,6 +98,8 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
         """Byt hall/lag utan att ta bort integrationen."""
         entry = self._get_reconfigure_entry()
         self._object_type = ObjectType(entry.data[CONF_TYPE])
+        if self._object_type is ObjectType.PLAYER:
+            return await self.async_step_player()
         return await self.async_step_search()
 
     async def async_step_user(
@@ -91,6 +107,8 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         if user_input is not None:
             self._object_type = ObjectType(user_input[CONF_TYPE])
+            if self._object_type is ObjectType.PLAYER:
+                return await self.async_step_player()
             return await self.async_step_search()
         return self.async_show_form(
             step_id="user",
@@ -140,6 +158,73 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="search",
             data_schema=vol.Schema({vol.Required(CONF_SEARCH_TEXT): str}),
+            errors=errors,
+        )
+
+    async def async_step_player(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Namn, spelar-ID eller länk till spelarsidan.
+
+        Ett namn söks upp och går vidare till valet bland träffar.
+        """
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            text = str(user_input.get(CONF_PLAYER, "")).strip()
+            player_id = parse_player_ref(text)
+            if not text:
+                errors[CONF_PLAYER] = "empty_search"
+            elif player_id is None:
+                try:
+                    self._results = await self._api().search_players(text)
+                except IbisApiError as err:
+                    _LOGGER.debug("Sökning misslyckades: HTTP %d", err.status)
+                    errors["base"] = "search_failed"
+                except (IbisConnectionError, IbisAuthError) as err:
+                    _LOGGER.debug("Sökning misslyckades: %s", type(err).__name__)
+                    errors["base"] = "cannot_connect"
+                else:
+                    _LOGGER.debug("Sökning gav %d spelare", len(self._results))
+                    if not self._results:
+                        errors[CONF_PLAYER] = "no_results"
+                    else:
+                        return await self.async_step_pick()
+            else:
+                unique_id = f"{ObjectType.PLAYER}_{player_id}"
+                await self.async_set_unique_id(unique_id)
+                if (
+                    self.source != SOURCE_RECONFIGURE
+                    or self._get_reconfigure_entry().unique_id != unique_id
+                ):
+                    self._abort_if_unique_id_configured()
+                try:
+                    profile = await self._api().get_player(player_id)
+                except IbisApiError as err:
+                    _LOGGER.debug("Spelare kunde inte hämtas: HTTP %d", err.status)
+                    errors["base"] = (
+                        "not_found" if err.status == 404 else "cannot_connect"
+                    )
+                except (IbisConnectionError, IbisAuthError) as err:
+                    _LOGGER.debug("Spelare kunde inte hämtas: %s", type(err).__name__)
+                    errors["base"] = "cannot_connect"
+                else:
+                    data = {
+                        CONF_TYPE: ObjectType.PLAYER.value,
+                        CONF_OBJECT_ID: player_id,
+                        CONF_OBJECT_NAME: profile.name,
+                    }
+                    if self.source == SOURCE_RECONFIGURE:
+                        return self.async_update_reload_and_abort(
+                            self._get_reconfigure_entry(),
+                            unique_id=unique_id,
+                            title=profile.name,
+                            data=data,
+                        )
+                    return self.async_create_entry(title=profile.name, data=data)
+
+        return self.async_show_form(
+            step_id="player",
+            data_schema=vol.Schema({vol.Required(CONF_PLAYER): str}),
             errors=errors,
         )
 
@@ -198,16 +283,24 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
                     or self._get_reconfigure_entry().unique_id != unique_id
                 ):
                     self._abort_if_unique_id_configured()
+                validated: str | None
                 try:
                     client = self._api()
-                    if self._object_type is ObjectType.VENUE:
+                    if self._object_type is ObjectType.PLAYER:
+                        validated = (await client.get_player(chosen_id)).name
+                    elif self._object_type is ObjectType.VENUE:
                         validated = await client.validate_venue(chosen_id)
                     else:
                         season = await client.get_current_season()
                         validated = await client.validate_team(
                             season or CURRENT_SEASON_ID, chosen_id
                         )
-                except (IbisApiError, IbisConnectionError, IbisAuthError) as err:
+                except IbisApiError as err:
+                    _LOGGER.debug("Validering misslyckades: HTTP %d", err.status)
+                    errors["base"] = (
+                        "not_found" if err.status == 404 else "cannot_connect"
+                    )
+                except (IbisConnectionError, IbisAuthError) as err:
                     _LOGGER.debug("Validering misslyckades: %s", type(err).__name__)
                     errors["base"] = "cannot_connect"
                 else:
@@ -242,7 +335,10 @@ class InnebandyOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        is_team = self.config_entry.data.get(CONF_TYPE) == ObjectType.TEAM
+        object_type = self.config_entry.data.get(CONF_TYPE)
+        if object_type == ObjectType.PLAYER:
+            return self.async_abort(reason="no_options")
+        is_team = object_type == ObjectType.TEAM
         profile = POLL_PROFILES[ObjectType.TEAM]
         errors: dict[str, str] = {}
         options = self.config_entry.options

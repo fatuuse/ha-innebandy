@@ -23,7 +23,9 @@ async def async_setup_entry(
     entry: InnebandyConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities([InnebandyCalendar(entry.runtime_data.coordinator)])
+    coordinator = entry.runtime_data.coordinator
+    if isinstance(coordinator, IbisCoordinator):
+        async_add_entities([InnebandyCalendar(coordinator)])
 
 
 def _to_event(entry: CalendarEntry) -> CalendarEvent:

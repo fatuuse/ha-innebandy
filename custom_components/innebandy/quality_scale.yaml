@@ -48,9 +48,7 @@ rules:
     comment: Molntjänst utan lokal enhet att upptäcka.
   docs-data-update: done
   docs-examples: done
-  docs-known-limitations:
-    status: todo
-    comment: Avsnittet Begränsningar togs bort ur README; varningen om API:et står överst.
+  docs-known-limitations: done
   docs-supported-devices:
     status: exempt
     comment: Molntjänst utan fysiska enheter.
@@ -59,10 +57,10 @@ rules:
   docs-use-cases: done
   dynamic-devices:
     status: exempt
-    comment: En enhet per config entry; inga enheter tillkommer.
+    comment: En enhet per config entry (hall, lag eller spelare); inga enheter tillkommer.
   entity-category:
     status: exempt
-    comment: Inga diagnostik- eller konfigurationsentiteter.
+    comment: Inga diagnostik- eller konfigurationsentiteter; spelarens sensorer är primära värden.
   entity-device-class: done
   entity-disabled-by-default: done
   entity-translations: done
@@ -72,9 +70,11 @@ rules:
   repair-issues: done
   stale-devices:
     status: exempt
-    comment: En enhet per config entry; tas bort med entryn.
+    comment: En enhet per config entry; tas bort med entryn. Länken Besök uppdateras vid säsongsbyte.
 
   # Platinum
   async-dependency: done
-  inject-websession: done
+  inject-websession:
+    status: done
+    comment: Sessioner skapas med async_create_clientsession (egen cookiejar krävs för handshake) och stängs av integrationen.
   strict-typing: done
