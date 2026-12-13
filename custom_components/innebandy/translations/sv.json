@@ -23,7 +23,7 @@
       },
       "player": {
         "title": "Spelare",
-        "description": "Ange spelarens namn, spelar-ID eller länken till spelarens sida på stats.innebandy.se, till exempel https://stats.innebandy.se/spelare/123456.",
+        "description": "Ange spelarens namn, spelar-ID eller länken till spelarens sida, till exempel {example_url}.",
         "data": {
           "player": "Namn, spelar-ID eller länk"
         }
