@@ -205,7 +205,8 @@ async def test_skapar_entry_for_spelare_fran_lank(
         CONF_OBJECT_ID: 444444,
         CONF_OBJECT_NAME: "Spelare Test",
     }
-    mock_api["get_player"].assert_awaited_once_with(444444)
+    # Flödet validerar spelaren; posten sätts sedan upp och hämtar igen.
+    mock_api["get_player"].assert_any_await(444444)
 
 
 async def test_spelare_som_saknas(
@@ -249,7 +250,8 @@ async def test_skapar_entry_for_spelare_fran_namn(
         CONF_OBJECT_ID: 444444,
         CONF_OBJECT_NAME: "Spelare Test",
     }
-    mock_api["get_player"].assert_awaited_once_with(444444)
+    # Flödet validerar spelaren; posten sätts sedan upp och hämtar igen.
+    mock_api["get_player"].assert_any_await(444444)
 
 
 async def test_spelare_utan_traffar(
