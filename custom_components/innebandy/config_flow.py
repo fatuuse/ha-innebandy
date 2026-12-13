@@ -46,6 +46,7 @@ from .const import (
     LIVE_INTERVAL_OPTIONS,
     POLL_PROFILES,
     SEASON_AUTO,
+    STATS_BASE,
     ObjectType,
 )
 from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError
@@ -226,6 +227,9 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="player",
             data_schema=vol.Schema({vol.Required(CONF_PLAYER): str}),
             errors=errors,
+            description_placeholders={
+                "example_url": f"{STATS_BASE}/spelare/123456",
+            },
         )
 
     async def _count_venue_matches(self, client: IbisApiClient) -> None:
