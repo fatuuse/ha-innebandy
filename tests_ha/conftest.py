@@ -13,8 +13,11 @@ import pytest
 from custom_components.innebandy.api import IbisApiClient
 from custom_components.innebandy.const import MatchStatus
 from custom_components.innebandy.models import (
+    CareerRow,
     Match,
     MatchDetail,
+    PlayerLicense,
+    PlayerProfile,
     PlayerStats,
     SquadPlayer,
     Standings,
@@ -48,6 +51,22 @@ _BASE_MATCH = Match(
     season_id=44,
     broadcast_url=None,
     competition_id=900001,
+)
+
+
+TEST_PLAYER = PlayerProfile(
+    player_id=444444,
+    name="Spelare Test",
+    club="Testklubb IF",
+    matches=12,
+    goals=5,
+    assists=3,
+    points=8,
+    penalty_minutes=2,
+    licenses=(
+        PlayerLicense(44, "2026/27", "Testklubb IF", None, "Testlicens"),
+        PlayerLicense(43, "2025/26", "Testklubb IF", None, "Testlicens"),
+    ),
 )
 
 
@@ -100,6 +119,35 @@ def mock_api() -> Generator[dict[str, AsyncMock]]:
                     333333, "Spelare Test", "Testlag A", 3, 4, 2, 6, 2, None
                 )
             }
+        ),
+        "get_player": AsyncMock(return_value=TEST_PLAYER),
+        "search_players": AsyncMock(
+            return_value=[
+                {
+                    "ObjectID": 444444,
+                    "Name": "Spelare Test",
+                    "SecondaryObjectName": "Testklubb IF",
+                    "ExtendedObjectInformation": {"LastActiveSeasonName": "2026/27"},
+                }
+            ]
+        ),
+        "get_player_career": AsyncMock(
+            return_value=(
+                CareerRow(
+                    44,
+                    "2026/27",
+                    900001,
+                    "Testserien",
+                    111111,
+                    "Testlag A",
+                    5,
+                    None,
+                    None,
+                    None,
+                    None,
+                    True,
+                ),
+            )
         ),
     }
     with patch.multiple(IbisApiClient, **mocks):

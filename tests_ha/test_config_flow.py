@@ -19,7 +19,7 @@ from custom_components.innebandy.const import (
     CONF_TYPE,
     DOMAIN,
 )
-from custom_components.innebandy.exceptions import IbisConnectionError
+from custom_components.innebandy.exceptions import IbisApiError, IbisConnectionError
 
 
 async def _to_pick(hass: HomeAssistant, object_type: str = "venue") -> str:
@@ -182,3 +182,99 @@ async def test_options_spelare_for_lag(
     assert entry.options[CONF_PLAYERS] == [333333, 444444]
     assert entry.options[CONF_LIVE_INTERVAL] == 60
     assert entry.options[CONF_EVENTS] is True
+
+
+async def test_skapar_entry_for_spelare_fran_lank(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TYPE: "player"}
+    )
+    assert result["step_id"] == "player"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"player": "https://stats.innebandy.se/spelare/444444"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Spelare Test"
+    assert result["data"] == {
+        CONF_TYPE: "player",
+        CONF_OBJECT_ID: 444444,
+        CONF_OBJECT_NAME: "Spelare Test",
+    }
+    mock_api["get_player"].assert_awaited_once_with(444444)
+
+
+async def test_spelare_som_saknas(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    mock_api["get_player"].side_effect = IbisApiError(404, "")
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TYPE: "player"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"player": "444444"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "not_found"}
+
+
+async def test_skapar_entry_for_spelare_fran_namn(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TYPE: "player"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"player": "Spelare Test"}
+    )
+    assert result["step_id"] == "pick"
+    mock_api["search_players"].assert_awaited_once_with("Spelare Test")
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"choice": "444444"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {
+        CONF_TYPE: "player",
+        CONF_OBJECT_ID: 444444,
+        CONF_OBJECT_NAME: "Spelare Test",
+    }
+    mock_api["get_player"].assert_awaited_once_with(444444)
+
+
+async def test_spelare_utan_traffar(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    mock_api["search_players"].return_value = []
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_TYPE: "player"}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"player": "Finns Inte"}
+    )
+    assert result["errors"] == {"player": "no_results"}
+
+
+async def test_flodet_stanger_sin_session(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    flow_id = await _to_pick(hass)
+    flow = hass.config_entries.flow._progress[flow_id]
+    session = flow._session
+    assert session is not None
+
+    hass.config_entries.flow.async_abort(flow_id)
+    assert flow._session is None
