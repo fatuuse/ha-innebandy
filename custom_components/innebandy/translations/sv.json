@@ -46,7 +46,7 @@
     "step": {
       "init": {
         "title": "Alternativ",
-        "description": "Säsongs-ID som matcher hämtas för (0 = automatiskt). Endast lag: uppdateringsintervall kring och under match (längre ger färre anrop men senare notiser), matchhändelser (kräver extra anrop under match) och spelare att följa – spelar-ID:n separerade med mellanslag eller komma, från spelarens sida på stats.innebandy.se. Hallar hämtas en gång per dygn.",
+        "description": "Säsongs-ID som matcher hämtas för (0 = automatiskt). Endast lag: uppdateringsintervall kring och under match (längre ger färre anrop men senare notiser), matchhändelser (kräver extra anrop under match) och spelare att följa – namn, spelar-ID:n eller länkar till spelarsidan, separerade med komma. Sensorerna visar spelarens statistik för just det här laget. Hallar hämtas en gång per dygn.",
         "data": {
           "season_id": "Säsongs-ID",
           "players": "Spelare att följa (endast lag)",
@@ -56,7 +56,9 @@
       }
     },
     "error": {
-      "invalid_players": "Ange spelar-ID:n som siffror separerade med mellanslag eller komma."
+      "player_not_found": "Ingen spelare hittades för \"{player}\". Kontrollera stavningen eller ange spelar-ID.",
+      "player_ambiguous": "Flera spelare heter \"{player}\". Ange spelar-ID i stället.",
+      "cannot_connect": "Kunde inte ansluta till Innebandy-API:et. Kontrollera nätverket och försök igen."
     },
     "abort": {
       "no_options": "Spelare har inga alternativ."
