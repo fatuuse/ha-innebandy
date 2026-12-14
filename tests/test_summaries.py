@@ -289,10 +289,28 @@ def test_standings_attribut_och_egen_rad():
     assert attrs["table"][0]["team"] == "Testlag A"
 
 
-def test_parse_player_ids():
-    assert summaries.parse_player_ids("3, 1 2 3") == [1, 2, 3]
-    assert summaries.parse_player_ids("") == []
-    assert summaries.parse_player_ids("12a") is None
+def test_parse_player_entries():
+    assert summaries.parse_player_entries("3, 1 2 3") == ([1, 2, 3], [])
+    assert summaries.parse_player_entries("") == ([], [])
+    assert summaries.parse_player_entries(
+        "444444, https://stats.innebandy.se/spelare/555555; Spelare Test\nAnna Test,"
+        " Spelare Test"
+    ) == ([444444, 555555], ["Spelare Test", "Anna Test"])
+    assert summaries.parse_player_entries("12a") == ([], ["12a"])
+
+
+def test_pick_team_player():
+    results = [
+        {"ObjectID": 1, "Name": "Spelare Test", "SecondaryObjectName": "Annan IK"},
+        {"ObjectID": 2, "Name": "Spelare Test", "SecondaryObjectName": "Testklubb IF "},
+    ]
+    # Föreningen i lagets namn avgör.
+    assert summaries.pick_team_player(results, "Testklubb IF P2014") == (2, 1)
+    # Ingen träff i lagets förening och flera träffar: inte entydigt.
+    assert summaries.pick_team_player(results, "Tredje BK") == (None, 2)
+    # En enda träff används även om föreningen inte matchar.
+    assert summaries.pick_team_player(results[:1], "Tredje BK") == (1, 1)
+    assert summaries.pick_team_player([], "Testklubb IF") == (None, 0)
 
 
 # -------------------------------------------------------------- events

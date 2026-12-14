@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -302,6 +303,15 @@ async def test_ny_sasong_tas_upp_utan_omstart(
     await coordinator.async_refresh()
     mock_api["get_current_season"].assert_not_awaited()
 
+    # En tabellsensor från förra säsongen som inte finns i den nya.
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{entry.entry_id}_standings_999999",
+        config_entry=entry,
+    )
+
     mock_api["get_current_season"].return_value = 45
     coordinator._season_due_at = 0.0
     await coordinator.async_refresh()
@@ -312,3 +322,4 @@ async def test_ny_sasong_tas_upp_utan_omstart(
     assert device is not None
     assert device.configuration_url is not None
     assert "/sasong/45/" in device.configuration_url
+    assert registry.async_get(old.entity_id) is None

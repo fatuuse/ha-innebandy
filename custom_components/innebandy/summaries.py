@@ -297,12 +297,51 @@ def pick_current_season(raw: Any) -> int | None:
     return max((int(r["SeasonID"]) for r in seasons), default=None)
 
 
-def parse_player_ids(text: str) -> list[int] | None:
-    """Spelar-ID:n från fältet i alternativen ("1, 2 3"). None vid fel."""
-    tokens = [t for t in text.replace(",", " ").split() if t]
-    if not all(t.isdigit() and int(t) > 0 for t in tokens):
-        return None
-    return sorted({int(t) for t in tokens})
+def parse_player_entries(text: str) -> tuple[list[int], list[str]]:
+    """Spelare från fältet i lagets alternativ: ID:n, länkar och namn.
+
+    Poster skiljs med komma, semikolon eller radbrytning. En post med bara
+    siffror kan innehålla flera ID:n med mellanslag ("1 2 3", som tidigare).
+    Allt annat som inte är en länk till spelarsidan tolkas som ett namn.
+    """
+    ids: set[int] = set()
+    names: list[str] = []
+    for part in re.split(r"[,;\n]", text):
+        part = part.strip()
+        if not part:
+            continue
+        tokens = part.split()
+        if all(t.isdigit() for t in tokens):
+            ids.update(int(t) for t in tokens if int(t) > 0)
+        elif (player_id := parse_player_ref(part)) is not None:
+            ids.add(player_id)
+        elif part not in names:
+            names.append(part)
+    return sorted(ids), names
+
+
+def pick_team_player(
+    results: Sequence[Mapping[str, Any]], team_name: str
+) -> tuple[int | None, int]:
+    """Välj spelare ur namnsökningen för ett lag.
+
+    Träffar vars förening ingår i lagets namn föredras. Returnerar
+    (spelar-ID, antal kandidater); ID är None om det inte är entydigt.
+    """
+    team = team_name.lower()
+    same_club = [
+        r
+        for r in results
+        if (club := str(r.get("SecondaryObjectName") or "").strip().lower())
+        and club in team
+    ]
+    candidates = same_club or list(results)
+    if len(candidates) != 1:
+        return None, len(candidates)
+    player_id = candidates[0].get("ObjectID")
+    if isinstance(player_id, int) and player_id > 0:
+        return player_id, 1
+    return None, 0
 
 
 def filter_search_results(

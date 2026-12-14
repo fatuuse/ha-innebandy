@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.1] - 2026-12-13
+### Fixat
+- Tabellsensorer från förra säsongen tas bort vid säsongsbyte
+- Spelarsensorer (mål, poäng, matcher, utvisningsminuter) har state_class total_increasing i stället för measurement, så långtidsstatistiken blir rätt
+- README: nya tävlingar får tabellsensorer automatiskt, ingen omladdning behövs
+
+### Ändrat
+- Spelare att följa i lagets alternativ kan anges med namn (och länk) förutom ID; namn söks upp och träffar i lagets förening föredras
+- CI slår ihop testtäckningen från tests och tests_ha och visar den i sammanfattningen
+
 ## [0.3.0] - 2026-12-13
 ### Fixat
 - Automatisk säsong kontrolleras en gång per månad; ny säsong tas upp utan omstart och länken Besök uppdateras

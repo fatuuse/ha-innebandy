@@ -46,7 +46,7 @@
     "step": {
       "init": {
         "title": "Options",
-        "description": "Season ID to fetch matches for (0 = automatic). Teams only: update interval around and during matches (longer means fewer requests but later notifications), match events (require extra requests during matches) and players to follow – player IDs separated by space or comma, from the player's page on stats.innebandy.se. Venues are fetched once a day.",
+        "description": "Season ID to fetch matches for (0 = automatic). Teams only: update interval around and during matches (longer means fewer requests but later notifications), match events (require extra requests during matches) and players to follow – names, player IDs or links to the player's page, separated by commas. Sensors show the player's statistics for this team. Venues are fetched once a day.",
         "data": {
           "season_id": "Season ID",
           "players": "Players to follow (team only)",
@@ -56,7 +56,9 @@
       }
     },
     "error": {
-      "invalid_players": "Enter player IDs as numbers separated by space or comma."
+      "player_not_found": "No player found for \"{player}\". Check the spelling or enter the player ID.",
+      "player_ambiguous": "Several players are named \"{player}\". Enter the player ID instead.",
+      "cannot_connect": "Could not connect to the Innebandy API. Check your network and try again."
     },
     "abort": {
       "no_options": "Players have no options."

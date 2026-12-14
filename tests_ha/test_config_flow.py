@@ -157,6 +157,8 @@ async def test_options_spelare_for_lag(
     )
     entry.add_to_hass(hass)
 
+    found = mock_api["search_players"].return_value
+    mock_api["search_players"].return_value = []
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
@@ -164,18 +166,21 @@ async def test_options_spelare_for_lag(
             CONF_SEASON_ID: 0,
             CONF_LIVE_INTERVAL: "60",
             CONF_EVENTS: True,
-            CONF_PLAYERS: "abc",
+            CONF_PLAYERS: "Finns Inte",
         },
     )
-    assert result["errors"] == {CONF_PLAYERS: "invalid_players"}
+    assert result["errors"] == {CONF_PLAYERS: "player_not_found"}
+    mock_api["search_players"].assert_awaited_with("Finns Inte")
 
+    # ID och namn blandat; namnet slås upp till 444444.
+    mock_api["search_players"].return_value = found
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
             CONF_SEASON_ID: 0,
             CONF_LIVE_INTERVAL: "60",
             CONF_EVENTS: True,
-            CONF_PLAYERS: "333333, 444444",
+            CONF_PLAYERS: "333333, Spelare Test",
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY

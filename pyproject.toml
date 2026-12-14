@@ -7,14 +7,21 @@ requires-python = ">=3.11"
 test = [
     "ruff",
     "mypy",
-    "pytest",
-    "pytest-asyncio",
-    "aiohttp",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5",
+    "aiohttp>=3.10",
 ]
 test-ha = [
     "pytest-homeassistant-custom-component",
     "mypy",
 ]
+
+[tool.uv]
+# Grupperna installeras aldrig tillsammans. pytest-homeassistant-custom-component
+# låser egna versioner av pytest, pytest-cov och coverage; utan detta löses
+# grupperna gemensamt och uv faller tillbaka på uråldriga paket (aiohttp 3.7).
+conflicts = [[{ group = "test" }, { group = "test-ha" }]]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

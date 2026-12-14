@@ -9,6 +9,8 @@ on:
 jobs:
   pytest:
     runs-on: ubuntu-latest
+    env:
+      COVERAGE_FILE: .coverage.unit
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v4
@@ -19,11 +21,23 @@ jobs:
       - name: Install test dependencies
         run: uv sync --group test
 
-      - name: Run pytest
-        run: uv run pytest
+      - name: Run pytest med testtäckning
+        run: >-
+          uv run pytest -p no:cacheprovider
+          --cov=custom_components.innebandy --cov-report=term-missing
+
+      - name: Spara täckningsdata
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit
+          path: .coverage.unit
+          include-hidden-files: true
+          if-no-files-found: error
 
   pytest-ha:
     runs-on: ubuntu-latest
+    env:
+      COVERAGE_FILE: .coverage.ha
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v4
@@ -39,6 +53,37 @@ jobs:
           uv run pytest tests_ha -p no:cacheprovider
           --cov=custom_components.innebandy --cov-report=term-missing
 
+      - name: Spara täckningsdata
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-ha
+          path: .coverage.ha
+          include-hidden-files: true
+          if-no-files-found: error
+
       - name: Mypy strict (hela paketet, med Home Assistants typer)
         if: success() || failure()
         run: uv run mypy custom_components
+
+  coverage:
+    name: Total testtäckning
+    needs: [pytest, pytest-ha]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v4
+
+      - name: Hämta täckningsdata
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+
+      - name: Slå ihop och rapportera
+        run: |
+          uvx coverage combine .coverage.unit .coverage.ha
+          uvx coverage report --show-missing
+          {
+            echo "## Testtäckning (tests + tests_ha)"
+            uvx coverage report --format=markdown
+          } >> "$GITHUB_STEP_SUMMARY"

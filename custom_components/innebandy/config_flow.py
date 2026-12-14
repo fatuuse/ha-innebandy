@@ -50,7 +50,12 @@ from .const import (
     ObjectType,
 )
 from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError
-from .summaries import parse_player_ids, parse_player_ref, search_label
+from .summaries import (
+    parse_player_entries,
+    parse_player_ref,
+    pick_team_player,
+    search_label,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -336,6 +341,9 @@ class InnebandyOptionsFlow(OptionsFlow):
     """Alternativ: säsong, live-intervall, händelser och (för lag) spelare.
     Ändring laddar om entry."""
 
+    _client: IbisApiClient | None = None
+    _session: aiohttp.ClientSession | None = None
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -345,8 +353,9 @@ class InnebandyOptionsFlow(OptionsFlow):
         is_team = object_type == ObjectType.TEAM
         profile = POLL_PROFILES[ObjectType.TEAM]
         errors: dict[str, str] = {}
+        placeholders: dict[str, str] = {"player": ""}
         options = self.config_entry.options
-        players_text = " ".join(str(p) for p in options.get(CONF_PLAYERS, []))
+        players_text = ", ".join(str(p) for p in options.get(CONF_PLAYERS, []))
 
         if user_input is not None:
             data: dict[str, Any] = {CONF_SEASON_ID: user_input[CONF_SEASON_ID]}
@@ -354,11 +363,14 @@ class InnebandyOptionsFlow(OptionsFlow):
                 data[CONF_LIVE_INTERVAL] = int(user_input[CONF_LIVE_INTERVAL])
                 data[CONF_EVENTS] = bool(user_input[CONF_EVENTS])
                 players_text = str(user_input.get(CONF_PLAYERS, ""))
-                players = parse_player_ids(players_text)
-                if players is None:
-                    errors[CONF_PLAYERS] = "invalid_players"
-                else:
-                    data[CONF_PLAYERS] = players
+                ids, names = parse_player_entries(players_text)
+                for name in names:
+                    error = await self._resolve_player(name, ids)
+                    if error is not None:
+                        errors[CONF_PLAYERS] = error
+                        placeholders["player"] = name
+                        break
+                data[CONF_PLAYERS] = sorted(set(ids))
             if not errors:
                 return self.async_create_entry(data=data)
 
@@ -388,5 +400,37 @@ class InnebandyOptionsFlow(OptionsFlow):
             ] = BooleanSelector()
             schema[vol.Optional(CONF_PLAYERS, default=players_text)] = str
         return self.async_show_form(
-            step_id="init", data_schema=vol.Schema(schema), errors=errors
+            step_id="init",
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders=placeholders,
         )
+
+    async def _resolve_player(self, name: str, ids: list[int]) -> str | None:
+        """Slå upp ett spelarnamn och lägg till ID:t. Felnyckel vid problem."""
+        try:
+            results = await self._api().search_players(name)
+        except (IbisApiError, IbisConnectionError, IbisAuthError) as err:
+            _LOGGER.debug("Spelarsökning misslyckades: %s", type(err).__name__)
+            return "cannot_connect"
+        team_name = str(self.config_entry.data.get(CONF_OBJECT_NAME, ""))
+        player_id, candidates = pick_team_player(results, team_name)
+        if player_id is not None:
+            ids.append(player_id)
+            return None
+        return "player_ambiguous" if candidates > 1 else "player_not_found"
+
+    def _api(self) -> IbisApiClient:
+        """Klient för namnsökning, stängs när flödet är klart."""
+        if self._client is None:
+            self._session = async_create_clientsession(self.hass, auto_cleanup=False)
+            self._client = IbisApiClient(self._session, IbisAuth(self._session))
+        return self._client
+
+    @callback
+    def async_remove(self) -> None:
+        """Flödet är klart eller avbrutet: stäng sessionen."""
+        if self._session is not None:
+            self._session.detach()
+            self._session = None
+        self._client = None
