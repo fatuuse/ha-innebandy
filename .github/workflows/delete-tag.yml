@@ -1,0 +1,49 @@
+name: Delete tag
+
+# When a release is deleted: removes its git tag, then the workflow runs that
+# belong to the tag (e.g. the Release run) and earlier runs of this workflow.
+
+on:
+  release:
+    types: [deleted]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  delete-tag:
+    name: Delete the tag and runs of the removed release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Delete tag
+        run: |
+          # git/ref (singular) matches the exact tag; git/refs would also match
+          # longer tags with the same prefix (v0.1 → v0.1.3).
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${TAG}"
+            echo "Deleted tag ${TAG}."
+          else
+            echo "Tag ${TAG} does not exist, nothing to do."
+          fi
+
+      - name: Delete workflow runs
+        env:
+          CURRENT_RUN: ${{ github.run_id }}
+        run: |
+          # Runs started for the tag, e.g. the Release workflow.
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs?branch=${TAG}&per_page=100" \
+            --jq '.workflow_runs[] | select(.status == "completed") | .id' > runs.txt
+          # Earlier runs of this workflow; the current run cannot delete itself.
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/delete-tag.yml/runs?per_page=100" \
+            --jq '.workflow_runs[] | select(.status == "completed") | .id' >> runs.txt
+
+          count=0
+          for id in $(sort -u runs.txt); do
+            [ "${id}" = "${CURRENT_RUN}" ] && continue
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${id}" && count=$((count + 1))
+          done
+          echo "Deleted ${count} workflow run(s)."
