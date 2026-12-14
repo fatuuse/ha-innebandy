@@ -163,10 +163,12 @@ class IbisSensor(IbisEntity, SensorEntity):
 STANDINGS_DESCRIPTION: Final = SensorEntityDescription(
     key="standings", translation_key="standings"
 )
+# Mål, poäng och matcher räknas bara uppåt och nollställs vid ny säsong:
+# TOTAL_INCREASING ger rätt långtidsstatistik (en minskning räknas som nollställning).
 PLAYER_DESCRIPTION: Final = SensorEntityDescription(
     key="player",
     translation_key="player",
-    state_class=SensorStateClass.MEASUREMENT,
+    state_class=SensorStateClass.TOTAL_INCREASING,
 )
 
 
@@ -228,20 +230,20 @@ PLAYER_SENSORS: Final[tuple[PlayerSensorEntityDescription, ...]] = (
     PlayerSensorEntityDescription(
         key="season_matches",
         translation_key="player_season_matches",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.season_matches,
         attributes_fn=lambda d: d.season_attributes,
     ),
     PlayerSensorEntityDescription(
         key="season_points",
         translation_key="player_season_points",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.season_points,
     ),
     PlayerSensorEntityDescription(
         key="points",
         translation_key="player_points",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.profile.points,
         attributes_fn=lambda d: d.points_attributes,
         picture_fn=lambda d: d.profile.image_url,
@@ -249,25 +251,25 @@ PLAYER_SENSORS: Final[tuple[PlayerSensorEntityDescription, ...]] = (
     PlayerSensorEntityDescription(
         key="goals",
         translation_key="player_goals",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.profile.goals,
     ),
     PlayerSensorEntityDescription(
         key="assists",
         translation_key="player_assists",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.profile.assists,
     ),
     PlayerSensorEntityDescription(
         key="matches",
         translation_key="player_matches",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         value_fn=lambda d: d.profile.matches,
     ),
     PlayerSensorEntityDescription(
         key="penalty_minutes",
         translation_key="player_penalty_minutes",
-        state_class=SensorStateClass.MEASUREMENT,
+        state_class=SensorStateClass.TOTAL_INCREASING,
         native_unit_of_measurement=UnitOfTime.MINUTES,
         value_fn=lambda d: d.profile.penalty_minutes,
     ),

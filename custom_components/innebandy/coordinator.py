@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, TypeVar
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -119,6 +120,9 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._last_full_fetch = 0.0
         # När automatisk säsong ska kontrolleras igen (monotonic), None = aldrig.
         self._season_due_at: float | None = None
+        # Satt efter säsongsbyte: tabellsensorer från förra säsongen tas bort
+        # när den nya säsongens tabeller har hämtats.
+        self._prune_standings = False
         self._slow_fetched_at: float | None = None
         self._standings: dict[int, Standings] = {}
         self._player_stats: dict[int, PlayerStats] = {}
@@ -179,7 +183,23 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._player_stats = {}
         self._team_info = None
         self._details = {}
+        self._prune_standings = True
         self._update_device_url()
+
+    @callback
+    def _remove_old_standings(self) -> None:
+        """Ta bort tabellsensorer för tävlingar som inte finns i nya säsongen."""
+        registry = er.async_get(self.hass)
+        prefix = f"{self.config_entry.entry_id}_standings_"
+        current = {f"{prefix}{cid}" for cid in self._standings}
+        for entity in er.async_entries_for_config_entry(
+            registry, self.config_entry.entry_id
+        ):
+            if entity.unique_id.startswith(prefix) and entity.unique_id not in current:
+                _LOGGER.debug(
+                    "Tar bort tabellsensor från förra säsongen: %s", entity.entity_id
+                )
+                registry.async_remove(entity.entity_id)
 
     @callback
     def _update_device_url(self) -> None:
@@ -227,6 +247,9 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         await self._update_details(previous, matches)
         if self._slow_due(previous, matches):
             await self._update_slow_data(refresh_team=newly_finished(previous, matches))
+            if self._prune_standings and not self._slow_failed:
+                self._prune_standings = False
+                self._remove_old_standings()
 
         data = build_ibis_data(
             matches,

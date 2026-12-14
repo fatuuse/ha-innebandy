@@ -35,7 +35,7 @@ rules:
     comment: API:et kräver ingen inloggning; anonymt token hämtas automatiskt.
   test-coverage:
     status: todo
-    comment: Täckningsrapport körs i CI (pytest-ha); nivån över 95 % är inte verifierad.
+    comment: CI slår ihop täckningen från tests och tests_ha (jobbet Total testtäckning); nivån över 95 % är inte verifierad.
 
   # Gold
   devices: done
