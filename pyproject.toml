@@ -9,6 +9,7 @@ test = [
     "mypy",
     "pytest",
     "pytest-asyncio",
+    "pytest-cov",
     "aiohttp",
 ]
 test-ha = [

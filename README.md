@@ -35,8 +35,8 @@ spelprogram eller hallens sida för säsongen.
 | *Spelare* (lag, valfritt) | poäng | mål, assist, matcher, utvisningsminuter |
 
 Matchsensorerna visar lagets logga. Hela tabellen (`table`) och truppen
-(`players`, `leaders`) sparas inte i historiken. Tabellsensorer skapas för lagets tävlingar vid start; en ny
-tävling under säsongen kräver omladdning av integrationen.
+(`players`, `leaders`) sparas inte i historiken. Tabellsensorer skapas för lagets tävlingar och läggs till automatiskt när
+en ny tävling dyker upp. Vid säsongsbyte tas förra säsongens tabellsensorer bort.
 
 **Händelseentitet** per lag/hall (Matchhändelser) med händelsetyperna
 avspark, mål, assist, utvisning, periodpaus, periodstart, slutsignal och
@@ -90,7 +90,10 @@ en gång på eventbussen; händelseentiteterna utlöses per post.
 
 **Alternativ** (kugghjulet): säsongs-ID (0 = automatiskt; kontrolleras en
 gång per månad, så att ny säsong tas upp utan omstart) och, för lag,
-uppdateringsintervall under match, matchhändelser på/av och spelar-ID:n att följa.
+uppdateringsintervall under match, matchhändelser på/av och spelare att följa
+(namn, spelar-ID:n eller länkar, separerade med komma). Lagets spelarsensorer
+visar statistik för just det laget; posttypen *Spelare* visar spelarens
+samlade statistik och karriär.
 Byt hall/lag: ⋮ → *Konfigurera om*.
 
 Exempel på automationer finns i `examples/`.
@@ -107,8 +110,7 @@ Matchtider från API:et saknar tidszon och tolkas som svensk lokal tid
 - API:et är inte officiellt och kan ändras utan förvarning.
 - Med automatisk säsong kan det dröja upp till en månad innan en ny säsong
   används. Starta om integrationen eller välj säsongs-ID i alternativen för
-  att byta direkt. Tabellsensorer från förra säsongen blir okända och kan
-  tas bort.
+  att byta direkt.
 - I ungdomsserier förs ofta inga mål, assist eller tabeller.
 - Spelare uppdateras en gång per dygn och får inga matchhändelser.
 
