@@ -8,7 +8,8 @@ Visar matcher för en innebandyhall eller ett lag från stats.innebandy.se som
 kalender och sensorer i Home Assistant, och statistik för enskilda spelare.
 
 ## Installation (HACS)
-1. HACS → Integrationer → ⋮ → Anpassade arkiv → lägg till repot som *Integration*.
+1. HACS → Integrationer → ⋮ → Anpassade arkiv → lägg till
+   `https://github.com/fatuuse/ha-innebandy` som *Integration*.
 2. Installera **Innebandy** och starta om Home Assistant.
 3. Inställningar → Enheter & tjänster → Lägg till integration → **Innebandy**.
 4. Välj hall eller lag och sök på namnet.
