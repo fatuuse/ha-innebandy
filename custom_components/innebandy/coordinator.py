@@ -16,7 +16,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import IbisApiClient
+from .api import IbisApiClient, count_requests
 from .const import (
     CURRENT_SEASON_ID,
     DOMAIN,
@@ -142,7 +142,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         """Körs en gång före första uppdateringen."""
         if self._season_option == SEASON_AUTO:
             self.season_id = await self._fetch_season() or CURRENT_SEASON_ID
-            _LOGGER.debug("Använder säsong %d", self.season_id)
+            _LOGGER.debug("%s: använder säsong %d", self.object_type, self.season_id)
         if self.client.auth.signing_available:
             ir.async_delete_issue(self.hass, DOMAIN, "signing_missing")
             return
@@ -219,8 +219,12 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
     # ------------------------------------------------------------ update
 
     async def _async_update_data(self) -> IbisData:
+        with count_requests() as calls:
+            return await self._update(calls)
+
+    async def _update(self, calls: list[int]) -> IbisData:
+        """En uppdatering; calls räknar postens egna HTTP-anrop."""
         await self._refresh_season_if_due()
-        requests_before = self.client.stats.requests
         previous = self.data.matches if self.data else ()
         now = dt_util.utcnow()
         try:
@@ -280,7 +284,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             data.upcoming_count,
             data.live_match is not None,
             active,
-            self.client.stats.requests - requests_before,
+            calls[0],
             interval,
         )
         return data

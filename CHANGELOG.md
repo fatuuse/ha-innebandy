@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2] - 2026-12-18
+### Ändrat
+- Repot heter nu fatuuse/ha-innebandy; länkar i manifest uppdaterade
+
+### Fixat
+- Debuglogg: "N anrop" räknar bara postens egna anrop (tidigare en löpande summa för den delade klienten)
+- Debuglogg: aktuell säsong loggas en gång i stället för en gång per post
+
 ## [0.3.1] - 2026-12-13
 ### Fixat
 - Tabellsensorer från förra säsongen tas bort vid säsongsbyte

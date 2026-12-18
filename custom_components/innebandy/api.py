@@ -12,6 +12,9 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Final
 from urllib.parse import quote, urlsplit
@@ -60,6 +63,26 @@ GET_CACHE_MAX: Final = 200
 COMPETITIONS_TTL: Final = 6 * 3600  # sekunder; lagets tävlingar ändras sällan
 
 __all__ = ["ApiStats", "IbisApiClient", "IbisApiError", "IbisConnectionError"]
+
+
+# Räknar anrop för en enskild uppdatering. Klienten delas mellan poster, så
+# skillnaden i stats.requests skulle även ta med andra posters anrop som körs
+# samtidigt. Uppgifter som skapas under uppdateringen ärver räknaren; ett
+# anrop som delas via GET-cachen räknas hos den som faktiskt gjorde det.
+_REQUEST_COUNTER: ContextVar[list[int] | None] = ContextVar(
+    "innebandy_request_counter", default=None
+)
+
+
+@contextmanager
+def count_requests() -> Iterator[list[int]]:
+    """Räkna HTTP-anrop som görs inom blocket (counter[0])."""
+    counter = [0]
+    token = _REQUEST_COUNTER.set(counter)
+    try:
+        yield counter
+    finally:
+        _REQUEST_COUNTER.reset(token)
 
 
 @dataclass(slots=True)
@@ -138,6 +161,7 @@ class IbisApiClient:
         self.stats = ApiStats()
         self._cache: dict[str, tuple[float, Any]] = {}
         self._logged_competitions: set[str] = set()
+        self._logged_season: int | None = None
         self._logged_matches: set[int] = set()
         self._inflight: dict[str, asyncio.Future[Any]] = {}
         self._teams: dict[tuple[int, int], tuple[float, TeamInfo]] = {}
@@ -185,6 +209,8 @@ class IbisApiClient:
                 headers["Content-Type"] = "application/json"
             started = time.monotonic()
             self.stats.requests += 1
+            if (counter := _REQUEST_COUNTER.get()) is not None:
+                counter[0] += 1
             async with self._session.request(
                 method, url, headers=headers, data=body_str.encode("utf-8") or None
             ) as resp:
@@ -273,7 +299,10 @@ class IbisApiClient:
     async def get_current_season(self) -> int | None:
         """Aktuellt säsongs-ID, eller None om det inte kan avgöras."""
         season = pick_current_season(await self._get(SEASONS_URL))
-        _LOGGER.debug("Aktuell säsong enligt API: %s", season)
+        # Klienten delas mellan poster: logga bara när värdet ändras.
+        if season != self._logged_season:
+            self._logged_season = season
+            _LOGGER.debug("Aktuell säsong enligt API: %s", season)
         return season
 
     async def get_event_type_ids(self) -> EventTypeIds:
