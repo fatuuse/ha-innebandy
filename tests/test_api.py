@@ -368,6 +368,44 @@ def test_stats_raknar_anrop_och_retries(monkeypatch):
     assert client.stats.last_status == 200
 
 
+def test_count_requests_raknar_bara_egna_anrop():
+    """Två samtidiga uppdateringar på samma klient räknar var för sig."""
+    session = FakeSession(
+        {
+            **route("/public/venues/222222", (200, {"Name": "Hallen"})),
+            **route("/public/venues/333333", (200, {"Name": "Hall 2"})),
+        }
+    )
+    client = make_client(session)
+
+    async def one(venue_id: int) -> int:
+        with api_module.count_requests() as calls:
+            await client.validate_venue(venue_id)
+            await asyncio.sleep(0)
+        return calls[0]
+
+    async def both() -> list[int]:
+        return list(await asyncio.gather(one(222222), one(333333)))
+
+    assert asyncio.run(both()) == [1, 1]
+    assert client.stats.requests == 2
+
+
+def test_aktuell_sasong_loggas_en_gang(caplog):
+    seasons = [{"SeasonID": 44, "IsCurrentSeason": True, "Name": "2026/27"}]
+    session = FakeSession(route("/public/seasons", (200, seasons), (200, seasons)))
+    client = make_client(session)
+
+    async def twice() -> None:
+        await client.get_current_season()
+        client._cache.clear()
+        await client.get_current_season()
+
+    with caplog.at_level("DEBUG", logger="custom_components.innebandy.api"):
+        asyncio.run(twice())
+    assert sum("Aktuell säsong" in r.message for r in caplog.records) == 1
+
+
 # --------------------------------------------- signering avstängd (fallback)
 
 
