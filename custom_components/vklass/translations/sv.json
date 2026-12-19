@@ -1,0 +1,228 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vklass",
+        "description": "Välj hur du vill logga in på Vklass.",
+        "data": {
+          "auth_method": "Autentisering metod"
+        }
+      },
+      "password": {
+        "title": "Vklass",
+        "description": "Logga in med ditt Vklass-användarnamn och lösenord.",
+        "data": {
+          "username": "Användarnamn",
+          "password": "Lösenord"
+        }
+      },
+      "cookie": {
+        "title": "Vklass-sessionscookie",
+        "description": "Logga in på Vklass i webbläsaren, kopiera värdet för cookien se.vklass.authentication och klistra in det här. Cookien kan gå ut, då behöver du klistra in en ny.",
+        "data": {
+          "cookie": "Cookie-värde"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Vklass-inloggningen har gått ut",
+        "description": "Ange det aktuella lösenordet eller sessionscookien för {username}.",
+        "data": {
+          "password": "Lösenord",
+          "cookie": "Cookie-värde"
+        }
+      },
+      "settings": {
+        "title": "Inställningar",
+        "description": "Välj vilka kalenderkategorier som ska visas och om heldagshändelser som pågår flera dygn ska döljas. Skol-id hittas automatiskt. Du kan ändra detta senare under Konfigurera.",
+        "data": {
+          "calendar_categories": "Kalenderkategorier",
+          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Fel användarnamn eller lösenord.",
+      "invalid_cookie": "Sessionscookien är inte giltig eller har gått ut.",
+      "no_children": "Inga elever hittades på kontot.",
+      "cannot_connect": "Kunde inte ansluta till Vklass."
+    },
+    "abort": {
+      "already_configured": "Det här Vklass-kontot är redan konfigurerat.",
+      "reauth_successful": "Inloggningen är förnyad."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vklass-inställningar",
+        "description": "Skol-id hittas automatiskt. Om en elev har fler än ett möjligt skol-id väljer du rätt här. Lämna fältet tomt för att behålla det automatiska valet. Elever utan skol-id får inga betyg- eller ämnesdata.",
+        "data": {
+          "calendar_categories": "Kalenderkategorier",
+          "hide_multiday_all_day": "Dölj heldagshändelser som pågår flera dygn"
+        }
+      }
+    }
+  },
+  "selector": {
+    "auth_method": {
+      "options": {
+        "password": "Användarnamn och lösenord",
+        "cookie": "Sessionscookie"
+      }
+    },
+    "calendar_categories": {
+      "options": {
+        "lecture": "Lektioner",
+        "event": "Kalenderhändelser",
+        "assignment": "Uppgifter",
+        "plan": "Planeringar",
+        "vacantday": "Lediga dagar",
+        "other": "Övrigt"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "care_tomorrow": {
+        "name": "Omsorgstid imorgon"
+      },
+      "attendance": {
+        "name": "Närvaro"
+      },
+      "next_lesson": {
+        "name": "Nästa lektion"
+      },
+      "merit_value": {
+        "name": "Meritvärde"
+      },
+      "current_grades": {
+        "name": "Aktuella betyg"
+      },
+      "courses_active": {
+        "name": "Pågående ämnen"
+      },
+      "course_attendance": {
+        "name": "Närvaro i ämnen"
+      },
+      "absences_upcoming": {
+        "name": "Kommande frånvaro"
+      },
+      "messages": {
+        "name": "Olästa meddelanden"
+      },
+      "notifications": {
+        "name": "Notifieringar"
+      },
+      "news": {
+        "name": "Nyheter (senaste 3 dagarna)"
+      },
+      "care_time": {
+        "name": "Omsorgstid"
+      },
+      "menu": {
+        "name": "Lunch"
+      }
+    },
+    "binary_sensor": {
+      "idrott_today": {
+        "name": "Idrott idag"
+      },
+      "idrott_tomorrow": {
+        "name": "Idrott imorgon"
+      },
+      "holiday_confirmation": {
+        "name": "Lov behöver bekräftas"
+      },
+      "absent_now": {
+        "name": "Frånvarande just nu"
+      }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Schema"
+      }
+    },
+    "button": {
+      "report_absence": {
+        "name": "Anmäl frånvaro Vklass"
+      },
+      "update": {
+        "name": "Uppdatera"
+      }
+    },
+    "number": {
+      "keepalive_interval": {
+        "name": "Intervall meddelanden och nyheter"
+      }
+    }
+  },
+  "exceptions": {
+    "login_rejected": {
+      "message": "Vklass avvisade inloggningen. Autentisera integrationen igen."
+    },
+    "absence_report_failed": {
+      "message": "Det gick inte att anmäla frånvaro: {error}"
+    },
+    "absence_already_reported": {
+      "message": "En frånvaro är redan anmäld för barnet just nu."
+    },
+    "student_not_found": {
+      "message": "Inget laddat Vklass-konto har ett barn med det elev-id:t."
+    },
+    "set_care_day_failed": {
+      "message": "Det gick inte att ställa in omsorgsdagen: {error}"
+    },
+    "login_failed": {
+      "message": "Det gick inte att logga in i Vklass: {error}"
+    },
+    "update_failed": {
+      "message": "Det gick inte att uppdatera från Vklass: {error}"
+    }
+  },
+  "issues": {
+    "session_expired": {
+      "title": "Vklass-inloggningen har gått ut",
+      "description": "Home Assistant kan inte längre logga in i Vklass. Öppna Vklass-integrationen och autentisera den igen. Ärendet försvinner när nästa uppdatering fungerar."
+    },
+    "care_schedule_unreadable": {
+      "title": "Vklass omsorgsschema kan inte läsas",
+      "description": "Vklass-integrationen har inte kunnat läsa omsorgsschemat på {days} dagar. Vklass har troligen ändrat sidan. Omsorgstider och omsorgsveckan uppdateras inte. Uppdatera integrationen när en ny version finns, eller rapportera felet med en debug-logg. Ärendet försvinner när omsorgsschemat går att läsa igen."
+    }
+  },
+  "services": {
+    "set_care_day": {
+      "name": "Ställ in omsorgsdag",
+      "description": "Spara omsorgstiderna för ett barn en dag. Ändrar vad skolan ser, så använd den med eftertanke.",
+      "fields": {
+        "student_id": {
+          "name": "Elev-id",
+          "description": "Barnets elev-id, som det visas i Vklass omsorgsschema."
+        },
+        "school_id": {
+          "name": "Skol-id",
+          "description": "Skol-id för barnets omsorgsschema."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Dagen som ska ändras."
+        },
+        "start": {
+          "name": "Starttid",
+          "description": "Format HH:MM."
+        },
+        "end": {
+          "name": "Sluttid",
+          "description": "Format HH:MM."
+        },
+        "on_leave": {
+          "name": "Ledig",
+          "description": "Markera barnet som ledigt den dagen."
+        },
+        "message": {
+          "name": "Meddelande till personalen",
+          "description": "Syns för personalen i omsorgsschemat."
+        }
+      }
+    }
+  }
+}

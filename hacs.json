@@ -1,8 +1,8 @@
 {
-  "name": "Innebandy",
-  "content_in_root": false,
+  "name": "Vklass",
+  "homeassistant": "2024.12.0",
   "zip_release": true,
-  "filename": "innebandy.zip",
-  "render_readme": false,
-  "homeassistant": "2025.2.0"
+  "filename": "vklass.zip",
+  "country": "SE",
+  "hide_default_branch": true
 }

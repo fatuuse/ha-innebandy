@@ -1,0 +1,38 @@
+set_care_day:
+  fields:
+    student_id:
+      required: true
+      example: 111111
+      selector:
+        number:
+          min: 1
+          mode: box
+    school_id:
+      required: true
+      example: 9001
+      selector:
+        number:
+          min: 1
+          mode: box
+    date:
+      required: true
+      selector:
+        date:
+    start:
+      required: true
+      example: "08:00"
+      selector:
+        text:
+    end:
+      required: true
+      example: "16:00"
+      selector:
+        text:
+    on_leave:
+      default: false
+      selector:
+        boolean:
+    message:
+      selector:
+        text:
+          multiline: true

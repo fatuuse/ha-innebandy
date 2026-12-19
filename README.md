@@ -1,131 +1,156 @@
-# Innebandy för Home Assistant
+# Vklass for Home Assistant
 
-> **Varning:** Integrationen använder inget officiellt, dokumenterat API. Den kan
-> sluta fungera utan förvarning, och användningen kan stå i strid med
-> innebandy.se:s villkor – använd på eget ansvar.
+[Svenska](README.sv.md)
 
-Visar matcher för en innebandyhall eller ett lag från stats.innebandy.se som
-kalender och sensorer i Home Assistant, och statistik för enskilda spelare.
+An unofficial custom integration for [Vklass](https://www.vklass.se), the Swedish school platform.
+It reads information from your parent account and creates sensors per child in Home Assistant.
 
-## Installation (HACS)
-1. HACS → Integrationer → ⋮ → Anpassade arkiv → lägg till
-   `https://github.com/fatuuse/ha-innebandy` som *Integration*.
-2. Installera **Innebandy** och starta om Home Assistant.
-3. Inställningar → Enheter & tjänster → Lägg till integration → **Innebandy**.
-4. Välj hall eller lag och sök på namnet.
+## What it provides
 
-## Ta bort
-Inställningar → Enheter & tjänster → Innebandy → ⋮ → *Ta bort*. Avinstallera
-sedan via HACS och starta om Home Assistant.
+Per child: care times and a weekly care list, attendance, next lesson, lunch, grades, course judgements,
+upcoming absences, idrott days and a calendar. For the account: news, unread messages and notifications.
+Absences can be reported for today with a button, which is disabled by default.
 
-## Vad den gör
-**Kalender** per hall eller lag med alla matcher för säsongen.
+<img src="Screenshot.png" alt="A child's device in Home Assistant with Vklass sensors" width="300">
 
-**Länk till stats.innebandy.se:** enheten har länken *Besök* till lagets
-spelprogram eller hallens sida för säsongen.
+## Installation
 
-**Sensorer**
-| Sensor | Värde | Attribut i urval |
+### HACS (custom repository)
+
+1. In HACS, open the menu and choose **Custom repositories**.
+2. Add the repository URL and select category **Integration**.
+3. Install **Vklass** and restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/vklass` into your Home Assistant `config/custom_components/` folder and restart.
+
+## Setup
+
+The settings below are shown during setup, and can be changed later under **Configure**.
+
+### Choose how to log in
+
+- **Session cookie (recommended).** Works with BankID and other login methods. Log in to Vklass in your
+  browser, copy the value of the cookie named `se.vklass.authentication`, and paste it into the setup.
+  The cookie can expire. Then Home Assistant asks you for a new one.
+- **Username and password.** Stored in Home Assistant's configuration. Use this only if you cannot
+  use a cookie.
+
+Either way, the secret is stored in plain text in Home Assistant's configuration storage.
+
+1. Go to **Settings → Devices & services → Add integration** and search for **Vklass**.
+2. Choose how to log in, then paste the cookie or enter the username and password for your Vklass
+   parent account. The login is checked before saving.
+
+In the same dialog you can choose which calendar categories appear in the **Schedule** calendar. You can also hide all-day events that span several days, such as whole terms or plans.
+
+Children are found on the Vklass welcome page. A child that is referenced there but has no card
+gets the placeholder name `Student <id>` until its card can be read.
+
+The organisations in the drop-down list on the Vklass login page are listed in [ORGANISATIONS.md](ORGANISATIONS.md).
+
+## Refresh schedule
+
+- **Full refresh:** at 07:00 and 17:00, and when Home Assistant starts. Grades and courses are fetched only on Fridays at 07:00 (and after a restart).
+- **Attendance and care times:** every 15 minutes on weekdays from 07:00 to 08:30 and from 15:30 to 17:00, so you
+  can see whether a child has arrived or been picked up. Skipped on days when no child has care.
+- **Messages and news:** every hour on weekdays, also overnight with a cookie login (paused 22–06 with a password login). Once a day on weekends, at 12:00. The full refreshes also fetch them. It also keeps the session alive. The disabled entity "Messages and news interval" changes the interval (15–240 minutes).
+- **Next lesson** is recalculated 10 minutes after each lesson starts, and just after it ends.
+- **Other clock-dependent values** such as today, the lunch switch at 15:00 and the week shown from Saturday are
+  recalculated once an hour from stored data. Vklass is not called for this.
+- **Update entity:** `homeassistant.update_entity` on any Vklass entity starts a full refresh now.
+
+## Keeping the session alive
+
+The hourly check of messages and news also keeps the session active, so a session cookie is not
+lost from inactivity. A session has been seen to last over 8 hours without any request. If Vklass rotates the cookie, the new value is saved
+automatically. If the session expires anyway, Home Assistant asks you to log in again.
+
+## Entities disabled by default
+
+When an entity is first created, it is disabled if it cannot have data for that child. Examples are
+attendance and care times for a child without care. Enable them in Home Assistant if you need them. The rules only apply to new
+entities, so existing entities keep their state.
+
+## Reporting an absence
+
+Each child has a button, **Report absence today**. Pressing it reports an absence from the current
+time until 23:59 the same day.
+
+- The button is **disabled by default**. Enable it in the entity settings before you use it.
+- It does nothing if an absence already covers the current time.
+- After reporting, the integration checks that Vklass shows the new absence. If it does not,
+  Home Assistant shows an error, so you can check Vklass yourself.
+- Check the result in Vklass the first time you use it. Reports go straight to the school.
+- A report made from a time after the school's cut-off is rejected by Vklass, and the button shows an error.
+
+## Changing care times (action)
+
+The action `vklass.set_care_day` saves the care times for one child and one day, the same as editing
+the care schedule in Vklass. Only administrators can run it from the UI. Automations and scripts can run it too.
+
+| Field | Required | Description |
 |---|---|---|
-| Nästa match | starttid | lag, hall, tävling, koordinater, TV- och biljettlänk, domare |
-| Pågående match | ställning | periodresultat, skott, utvisningar, senaste mål |
-| Senaste resultat | slutresultat | periodresultat, utfall, publik |
-| Senaste utfall (lag) | vinst/oavgjort/förlust | – |
-| Trupp (lag) | antal spelare | spelare (namn, nummer, position, kapten, matcher, mål, assist, poäng), ledare (namn, roll) |
-| Tabell *tävling* (lag) | placering | poäng, matcher, målskillnad, hela tabellen |
-| *Spelare* (lag, valfritt) | poäng | mål, assist, matcher, utvisningsminuter |
+| `student_id` | yes | The child's Vklass id. It is the number at the end of the address of the child's page in Vklass. |
+| `school_id` | yes | The id of the child's school or preschool. |
+| `date` | yes | The day to change. |
+| `start`, `end` | yes | Care times, e.g. `08:00` and `16:00`. |
+| `on_leave` | no | `true` marks the child as on leave that day. |
+| `message` | no | A message to the staff. It is sent to the school. |
 
-Matchsensorerna visar lagets logga. Hela tabellen (`table`) och truppen
-(`players`, `leaders`) sparas inte i historiken. Tabellsensorer skapas för lagets tävlingar och läggs till automatiskt när
-en ny tävling dyker upp. Vid säsongsbyte tas förra säsongens tabellsensorer bort.
+```yaml
+action: vklass.set_care_day
+data:
+  student_id: 111111
+  school_id: 9001
+  date: "2026-12-14"
+  start: "08:00"
+  end: "15:30"
+```
 
-**Händelseentitet** per lag/hall (Matchhändelser) med händelsetyperna
-avspark, mål, assist, utvisning, periodpaus, periodstart, slutsignal och
-matchändring. Kan väljas direkt i automationsredigeraren (Utlösare → Entitet
-→ Händelse); attributen innehåller match, ställning, spelare och lag.
+The change goes straight to the school. Check it in Vklass the first time you use it.
 
-**Spelare**
-Välj *Spelare* när integrationen läggs till och sök på namn, ange spelar-ID
-eller klistra in länken till spelarsidan (`https://stats.innebandy.se/spelare/<id>`).
-Träfflistan visar förening och senast aktiva säsong.
-Sensorer:
-- Matcher denna säsong, med lag och tävlingar (matcher, mål, assist, poäng
-  per tävling) som attribut, och Poäng denna säsong.
-- Totalt: poäng (med karriären per säsong som attribut), mål, assist,
-  matcher och utvisningsminuter.
-- Förening, med licenstyp och säsonger som attribut.
+## Suggested notifications
 
-I ungdomsserier förs ofta inga mål eller assist; då är poängsensorn för
-säsongen okänd. Ålder och födelseår hämtas inte till Home Assistant.
-Uppdateras en gång per dygn (två anrop).
+Three example automations are in `examples/`, ready to copy into Home Assistant:
 
-**Event**
-- Alla event innehåller `entry_id`, `name` (lagets/hallens namn) och
-  `object_type`, så en automation kan lyssna på alla lag samtidigt.
-- `innebandy_match_event`: `goal`, `assist`, `penalty`, `match_started`,
-  `period_ended`, `period_started`, `match_ended` – med match, ställning,
-  period, tid och (för mål, assist, utvisning) spelare och lag.
-- `innebandy_match_changed`: `time`, `venue`, `cancelled`, `postponed` –
-  med gammalt och nytt värde.
+- `notify_unread_messages.yaml`: unread messages or notifications, opens Vklass when tapped.
+- `notify_new_news.yaml`: a new news article, opens the article when tapped.
+- `notify_idrott_tomorrow.yaml`: at 19:00, reminds you which children have idrott tomorrow.
 
-Händelser som redan fanns när Home Assistant startade skickas inte. Bevakar
-flera poster samma match (t.ex. lag och hall) skickas varje händelse bara
-en gång på eventbussen; händelseentiteterna utlöses per post.
+Change the notify service in each file to your own. They are examples, not part of the integration.
+See also `examples/automation_news_to_calendar.yaml` for AI proposals of calendar events.
 
-**Tjänst**
-- `innebandy.refresh`: uppdatera direkt. Valfritt: `config_entry_id` (en
-  post, annars alla) och `include_standings: true` (även tabell och
-  spelarstatistik). Användbart i en knapp eller automation strax före match.
+## Removing the integration
 
-**Uppdatering**
-- Hallar: en gång per dygn, även på speldagar (används som kalender).
-- Lag utan match i närheten: en gång per dygn, varannan timme om nästa match är
-  inom ett dygn. Integrationen vaknar när förfönstret 30 minuter före
-  avspark börjar.
-- Lag kring och under match: enligt valt intervall (30 s, 60 s eller 2 min;
-  standard 2 min). Bara tävlingen med pågående match hämtas; övriga
-  tävlingar hämtas när matchen är slut.
-- Mål, utvisningar och skott: när ställning eller status ändras, och annars
-  var 3:e uppdatering (lag). Kan stängas av.
-- Tabell och spelarstatistik: vid start och direkt efter slutsignal.
+1. Go to **Settings → Devices & services**, open **Vklass** and choose **Delete** in the menu.
+2. If you installed it with HACS, remove it in HACS too. Otherwise delete `custom_components/vklass`.
+3. Restart Home Assistant.
 
-**Alternativ** (kugghjulet): säsongs-ID (0 = automatiskt; kontrolleras en
-gång per månad, så att ny säsong tas upp utan omstart) och, för lag,
-uppdateringsintervall under match, matchhändelser på/av och spelare att följa
-(namn, spelar-ID:n eller länkar, separerade med komma). Lagets spelarsensorer
-visar statistik för just det laget; posttypen *Spelare* visar spelarens
-samlade statistik och karriär.
-Byt hall/lag: ⋮ → *Konfigurera om*.
+The stored login is deleted with the integration. If you used a session cookie, you can also log out
+of Vklass in the browser to end that session.
 
-Exempel på automationer finns i `examples/`.
+## Privacy and security
 
-## API
-Integrationen använder IBIS API v2 (api.innebandy.se). Specen finns här:
-<https://api.innebandy.se/v2/swagger/v2/swagger.json>
+- Your username and password are stored in Home Assistant's configuration storage in plain text,
+  like other integrations that log in with a password. Use a strong password and keep your
+  Home Assistant instance secure.
+- Some Vklass pages contain links that give access to a calendar without logging in. Do not share
+  these links, and do not paste them into issues, screenshots or chats. If one was shared, revoke
+  it in Vklass.
+- The diagnostics download redacts credentials and contains no child names or ids. Check the file
+  before you attach it to an issue.
 
-## Tider
-Matchtider från API:et saknar tidszon och tolkas som svensk lokal tid
-(Europe/Stockholm) samt normaliseras till UTC internt.
+## Reporting problems
 
-## Begränsningar
-- API:et är inte officiellt och kan ändras utan förvarning.
-- Med automatisk säsong kan det dröja upp till en månad innan en ny säsong
-  används. Starta om integrationen eller välj säsongs-ID i alternativen för
-  att byta direkt.
-- I ungdomsserier förs ofta inga mål, assist eller tabeller.
-- Spelare uppdateras en gång per dygn och får inga matchhändelser.
+Open an issue with:
 
-## Felsökning
-- **Debugloggning:** Inställningar → Enheter & tjänster → Innebandy → ⋮ →
-  *Aktivera felsökningsloggning*. Loggar varje anrop (metod, sökväg, HTTP-status,
-  svarstid), token-förnyelser, retries och en sammanfattning
-  per uppdatering (antal matcher, live, antal anrop, nästa intervall).
-  Token, hemligheter och request-body loggas aldrig. Alternativt i YAML:
-  ```yaml
-  logger:
-    logs:
-      custom_components.innebandy: debug
-  ```
-- **Diagnostik:** ⋮ → *Ladda ned diagnostik*. Innehåller status för
-  coordinator och autentisering, API-räknare (anrop, retries, fel, senaste status, cacheträffar; gemensamma för alla poster)
-  och antal matcher per status – inga namn, ID:n eller hemligheter.
+1. The Home Assistant version and the integration version (see the manifest).
+2. What you expected and what happened.
+3. The relevant log lines (search for `vklass`), with names and ids removed.
+4. The diagnostics file, downloaded from the integration's page.
+
+## Disclaimer
+
+This project is not affiliated with, endorsed by or supported by Vklass. Use it at your own risk.

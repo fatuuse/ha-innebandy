@@ -1,0 +1,228 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vklass",
+        "description": "Choose how to log in to Vklass.",
+        "data": {
+          "auth_method": "Auth. method"
+        }
+      },
+      "password": {
+        "title": "Vklass",
+        "description": "Log in with your Vklass username and password.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "cookie": {
+        "title": "Vklass session cookie",
+        "description": "Log in to Vklass in your browser, copy the value of the cookie named se.vklass.authentication and paste it here. The cookie can expire, and then you need to paste a new one.",
+        "data": {
+          "cookie": "Cookie value"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Vklass login expired",
+        "description": "Enter the current password or session cookie for {username}.",
+        "data": {
+          "password": "Password",
+          "cookie": "Cookie value"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "description": "Choose which calendar categories to show and how to hide all-day events. School ids are found automatically. You can change these later under Configure.",
+        "data": {
+          "calendar_categories": "Calendar categories",
+          "hide_multiday_all_day": "Hide all-day events that span several days"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Wrong username or password.",
+      "invalid_cookie": "The session cookie is not valid or has expired.",
+      "no_children": "No children were found on this account.",
+      "cannot_connect": "Could not connect to Vklass."
+    },
+    "abort": {
+      "already_configured": "This Vklass account is already configured.",
+      "reauth_successful": "Re-authentication successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vklass settings",
+        "description": "School ids are found automatically. If a child has more than one possible school id, choose the right one. Leave a field empty to keep the automatic choice. Children without a school id have no grades or course data.",
+        "data": {
+          "calendar_categories": "Calendar categories",
+          "hide_multiday_all_day": "Hide all-day events that span several days"
+        }
+      }
+    }
+  },
+  "selector": {
+    "auth_method": {
+      "options": {
+        "password": "Username and password",
+        "cookie": "Session cookie"
+      }
+    },
+    "calendar_categories": {
+      "options": {
+        "lecture": "Lessons",
+        "event": "Calendar events",
+        "assignment": "Assignments",
+        "plan": "Plans",
+        "vacantday": "Vacant days",
+        "other": "Other"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "care_tomorrow": {
+        "name": "Care tomorrow"
+      },
+      "attendance": {
+        "name": "Attendance"
+      },
+      "next_lesson": {
+        "name": "Next lesson"
+      },
+      "merit_value": {
+        "name": "Merit value"
+      },
+      "current_grades": {
+        "name": "Current grades"
+      },
+      "courses_active": {
+        "name": "Active courses"
+      },
+      "course_attendance": {
+        "name": "Course attendance"
+      },
+      "absences_upcoming": {
+        "name": "Upcoming absences"
+      },
+      "messages": {
+        "name": "Unread messages"
+      },
+      "notifications": {
+        "name": "Notifications"
+      },
+      "news": {
+        "name": "News (last 3 days)"
+      },
+      "care_time": {
+        "name": "Care time"
+      },
+      "menu": {
+        "name": "Lunch"
+      }
+    },
+    "binary_sensor": {
+      "idrott_today": {
+        "name": "Idrott today"
+      },
+      "idrott_tomorrow": {
+        "name": "Idrott tomorrow"
+      },
+      "holiday_confirmation": {
+        "name": "Holiday confirmation needed"
+      },
+      "absent_now": {
+        "name": "Absent now"
+      }
+    },
+    "calendar": {
+      "schedule": {
+        "name": "Schedule"
+      }
+    },
+    "button": {
+      "report_absence": {
+        "name": "Report absence Vklass"
+      },
+      "update": {
+        "name": "Update"
+      }
+    },
+    "number": {
+      "keepalive_interval": {
+        "name": "Messages and news interval"
+      }
+    }
+  },
+  "exceptions": {
+    "login_rejected": {
+      "message": "Vklass rejected the login. Re-authenticate the integration."
+    },
+    "absence_report_failed": {
+      "message": "Could not report absence: {error}"
+    },
+    "absence_already_reported": {
+      "message": "An absence is already reported for this child right now."
+    },
+    "student_not_found": {
+      "message": "No loaded Vklass account has a child with that student id."
+    },
+    "set_care_day_failed": {
+      "message": "Could not set the care day: {error}"
+    },
+    "login_failed": {
+      "message": "Could not sign in to Vklass: {error}"
+    },
+    "update_failed": {
+      "message": "Could not update from Vklass: {error}"
+    }
+  },
+  "issues": {
+    "session_expired": {
+      "title": "Vklass login has expired",
+      "description": "Home Assistant can no longer sign in to Vklass. Open the Vklass integration and re-authenticate it. The issue disappears when the next refresh works."
+    },
+    "care_schedule_unreadable": {
+      "title": "Vklass care schedule cannot be read",
+      "description": "For {days} days, the Vklass integration has not been able to read the care schedule. Vklass has probably changed its page. Care times and the care week sensors are not updated. Update the integration when a new version is available, or report the problem with a debug log. The issue disappears when the care schedule can be read again."
+    }
+  },
+  "services": {
+    "set_care_day": {
+      "name": "Set care day",
+      "description": "Save the care times for one child on one day. Changes what the school sees, so use it deliberately.",
+      "fields": {
+        "student_id": {
+          "name": "Student id",
+          "description": "The child's student id, as shown on the Vklass care schedule."
+        },
+        "school_id": {
+          "name": "School id",
+          "description": "The school id of the child's care schedule."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day to change."
+        },
+        "start": {
+          "name": "Start time",
+          "description": "Format HH:MM."
+        },
+        "end": {
+          "name": "End time",
+          "description": "Format HH:MM."
+        },
+        "on_leave": {
+          "name": "On leave",
+          "description": "Mark the child as on leave this day."
+        },
+        "message": {
+          "name": "Message to staff",
+          "description": "Visible to the staff at the care schedule."
+        }
+      }
+    }
+  }
+}
