@@ -215,6 +215,7 @@ class IbisEvent:
     player_id: int | None = None
     team: str | None = None
     penalty: str | None = None
+    url: str | None = None
 
     def as_event_data(self) -> dict[str, str | int | None]:
         """Eventdata som skickas på Home Assistants eventbuss."""
@@ -230,6 +231,7 @@ class IbisEvent:
             "player_id": self.player_id,
             "team": self.team,
             "penalty": self.penalty,
+            "url": self.url,
         }
 
 
@@ -242,6 +244,7 @@ class MatchChange:
     match_id: int
     old: str | None
     new: str | None
+    url: str | None = None
 
     def as_event_data(self) -> dict[str, str | int | None]:
         return {
@@ -250,6 +253,7 @@ class MatchChange:
             "match_id": self.match_id,
             "old": self.old,
             "new": self.new,
+            "url": self.url,
         }
 
 

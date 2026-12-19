@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.3] - 2026-12-19
+### Tillagt
+- Event (innebandy_match_event, innebandy_match_changed och händelseentiteten) har fältet url med länk till matchsidan på stats.innebandy.se; exemplen har knappen Öppna match
+
+### Fixat
+- Lag har företräde framför hall: bevakar ett lag matchen skickas händelserna av laget, med lagets namn i eventet
+- Namn på hall, lag och spelare rensas från avslutande mellanslag (syntes i eventens name och i enhetsnamnet)
+
+### Ändrat
+- Tävlingar utan tabell (vanligt i ungdomsserier) kontrolleras en gång i veckan i stället för varje dygn och efter varje match; innebandy.refresh med include_standings hämtar alla direkt
+- Lagets tävlingar och trupp sparas i 24 timmar i stället för 6 (färre anrop); de hämtas ändå om efter varje match
+- hacs.json: hide_default_branch och country (SE); render_readme borttagen
+
 ## [0.3.2] - 2026-12-18
 ### Ändrat
 - Repot heter nu fatuuse/ha-innebandy; länkar i manifest uppdaterade

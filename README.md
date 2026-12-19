@@ -38,6 +38,7 @@ spelprogram eller hallens sida för säsongen.
 Matchsensorerna visar lagets logga. Hela tabellen (`table`) och truppen
 (`players`, `leaders`) sparas inte i historiken. Tabellsensorer skapas för lagets tävlingar och läggs till automatiskt när
 en ny tävling dyker upp. Vid säsongsbyte tas förra säsongens tabellsensorer bort.
+En tävling utan tabell kontrolleras igen en gång i veckan.
 
 **Händelseentitet** per lag/hall (Matchhändelser) med händelsetyperna
 avspark, mål, assist, utvisning, periodpaus, periodstart, slutsignal och
@@ -60,8 +61,9 @@ säsongen okänd. Ålder och födelseår hämtas inte till Home Assistant.
 Uppdateras en gång per dygn (två anrop).
 
 **Event**
-- Alla event innehåller `entry_id`, `name` (lagets/hallens namn) och
-  `object_type`, så en automation kan lyssna på alla lag samtidigt.
+- Alla event innehåller `entry_id`, `name` (lagets/hallens namn),
+  `object_type` och `url` (länk till matchsidan på stats.innebandy.se), så en
+  automation kan lyssna på alla lag samtidigt och länka till matchen.
 - `innebandy_match_event`: `goal`, `assist`, `penalty`, `match_started`,
   `period_ended`, `period_started`, `match_ended` – med match, ställning,
   period, tid och (för mål, assist, utvisning) spelare och lag.
@@ -70,7 +72,8 @@ Uppdateras en gång per dygn (två anrop).
 
 Händelser som redan fanns när Home Assistant startade skickas inte. Bevakar
 flera poster samma match (t.ex. lag och hall) skickas varje händelse bara
-en gång på eventbussen; händelseentiteterna utlöses per post.
+en gång på eventbussen, och laget har företräde framför hallen;
+händelseentiteterna utlöses per post.
 
 **Tjänst**
 - `innebandy.refresh`: uppdatera direkt. Valfritt: `config_entry_id` (en

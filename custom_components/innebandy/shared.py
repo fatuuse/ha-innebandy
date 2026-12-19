@@ -76,6 +76,7 @@ def async_release_shared_client(hass: HomeAssistant, entry_id: str) -> None:
     if shared is None:
         return
     shared.entry_ids.discard(entry_id)
+    shared.dedupe.remove_entry(entry_id)
     if not shared.entry_ids:
         _async_close(hass)
 

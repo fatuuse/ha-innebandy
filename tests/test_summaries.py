@@ -777,3 +777,19 @@ def test_search_label_spelare_visar_sasong_men_inte_alder():
     assert label == "Spelare Test – Testklubb IF (2026/27) #444444"
     assert "2015" not in label
     assert "11" not in label
+
+
+def test_match_url():
+    assert (
+        summaries.match_url(44, 900001, 1234567)
+        == "https://stats.innebandy.se/sasong/44/serie/900001/match/1234567"
+    )
+    assert summaries.match_url(44, None, 1234567) is None
+
+
+def test_standings_due():
+    week = 7 * 24 * 3600
+    empty = {2: 1000.0, 3: 1000.0 - week}
+    # 1 aldrig tom, 2 nyligen tom (hoppas över), 3 tom för en vecka sedan.
+    assert summaries.standings_due([1, 2, 3], empty, 1000.0, week) == [1, 3]
+    assert summaries.standings_due([], empty, 1000.0, week) == []

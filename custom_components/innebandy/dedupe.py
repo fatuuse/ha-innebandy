@@ -8,7 +8,7 @@ Filtret delas mellan posterna. Inga homeassistant-importer, testbart.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Iterable
 from typing import Final
 
 from .models import IbisEvent, MatchChange
@@ -27,11 +27,29 @@ def change_key(change: MatchChange) -> tuple[Hashable, ...]:
 
 
 class EventDeduplicator:
-    """Kommer ihåg skickade händelser i DEDUPE_TTL sekunder."""
+    """Kommer ihåg skickade händelser i DEDUPE_TTL sekunder.
+
+    Håller också reda på vilka matcher varje lagpost bevakar. Lag har
+    företräde: en hall skickar inte händelser för en match som ett lag
+    bevakar, så att eventets name blir lagets och inte hallens.
+    """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._seen: dict[tuple[Hashable, ...], float] = {}
+        self._team_matches: dict[str, frozenset[int]] = {}
+
+    def set_team_matches(self, entry_id: str, match_ids: Iterable[int]) -> None:
+        """Matcher som en lagpost bevakar (efter en lyckad uppdatering)."""
+        self._team_matches[entry_id] = frozenset(match_ids)
+
+    def remove_entry(self, entry_id: str) -> None:
+        """Lagposten är urladdad eller uppdateringen misslyckades."""
+        self._team_matches.pop(entry_id, None)
+
+    def team_tracks(self, match_id: int) -> bool:
+        """True om någon lagpost bevakar matchen."""
+        return any(match_id in ids for ids in self._team_matches.values())
 
     def first_time(self, key: tuple[Hashable, ...]) -> bool:
         """True första gången nyckeln ses (inom DEDUPE_TTL)."""

@@ -52,3 +52,19 @@ def test_glomms_efter_ttl():
     assert dedupe.first_time(event_key(_ended()))
     clock[0] += DEDUPE_TTL + 1
     assert dedupe.first_time(event_key(_ended()))
+
+
+def test_lag_har_foretrade():
+    dedupe = EventDeduplicator()
+    assert not dedupe.team_tracks(1)
+    dedupe.set_team_matches("lag", [1, 2])
+    assert dedupe.team_tracks(1)
+    assert not dedupe.team_tracks(3)
+    # Ny uppdatering ersätter listan.
+    dedupe.set_team_matches("lag", [3])
+    assert not dedupe.team_tracks(1)
+    assert dedupe.team_tracks(3)
+    # Urladdad eller misslyckad lagpost: hallen tar över.
+    dedupe.remove_entry("lag")
+    assert not dedupe.team_tracks(3)
+    dedupe.remove_entry("finns-inte")

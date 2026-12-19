@@ -750,6 +750,27 @@ def stats_url(object_type: ObjectType, season_id: int, object_id: int) -> str:
     return f"{STATS_BASE}/sasong/{season_id}/anlaggning/{object_id}"
 
 
+def standings_due(
+    competition_ids: Iterable[int],
+    empty_since: Mapping[int, float],
+    now: float,
+    recheck: float,
+) -> list[int]:
+    """Tävlingar vars tabell ska hämtas: alla utom de som nyligen var tomma."""
+    return [
+        cid
+        for cid in competition_ids
+        if cid not in empty_since or now - empty_since[cid] >= recheck
+    ]
+
+
+def match_url(season_id: int, competition_id: int | None, match_id: int) -> str | None:
+    """Länk till matchsidan på stats.innebandy.se (kräver tävlingens ID)."""
+    if not competition_id:
+        return None
+    return f"{STATS_BASE}/sasong/{season_id}/serie/{competition_id}/match/{match_id}"
+
+
 _PLAYER_REF: Final = re.compile(r"^(?:.*/spelare/)?(\d+)/?(?:[?#].*)?$")
 
 

@@ -243,11 +243,17 @@ async def test_slutsignal_skickas_en_gang_for_lag_och_hall(
     mock_api["get_venue_matches"].return_value = [ended]
     mock_api["get_team_matches"].return_value = [ended]
     mock_api["get_competition_matches"].return_value = [ended]
-    await team.runtime_data.coordinator.async_refresh()
+    # Hallen upptäcker slutsignalen först, men laget har företräde.
     await venue.runtime_data.coordinator.async_refresh()
+    await team.runtime_data.coordinator.async_refresh()
     await hass.async_block_till_done()
 
     assert [e.data["type"] for e in events] == ["match_ended"]
+    assert events[0].data["object_type"] == "team"
+    assert events[0].data["entry_id"] == team.entry_id
+    assert events[0].data["url"] == (
+        f"https://stats.innebandy.se/sasong/44/serie/900001/match/{live.match_id}"
+    )
 
 
 async def test_spelare_ger_bara_sensorer(

@@ -15,3 +15,6 @@ actions:
         {% elif d.change == 'venue' %}ny hall {{ d.new }}
         {% elif d.change == 'cancelled' %}inställd
         {% else %}uppskjuten{% endif %}
+      data:
+        actions: >-
+          {{ [{'action': 'URI', 'title': 'Öppna match', 'uri': trigger.event.data.url}] if trigger.event.data.url else [] }}
