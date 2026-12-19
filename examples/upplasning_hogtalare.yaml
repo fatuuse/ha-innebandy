@@ -1,0 +1,34 @@
+# Läser upp avspark, mål (med assist), utvisning och slutsignal i en högtalare.
+# Byt tts.google_translate_sv_se och media_player.vardagsrum mot dina.
+# Målets event har assist och assist_id, så assistens eget event behövs inte
+# här; queued gör att uppläsningar inte avbryter varandra.
+alias: Innebandy – läs upp händelse i högtalare
+mode: queued
+max: 10
+triggers:
+  - trigger: event
+    event_type: innebandy_match_event
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.event.data.type in ['match_started', 'goal', 'penalty', 'match_ended'] }}
+variables:
+  d: "{{ trigger.event.data }}"
+  text: >-
+    {% if d.type == 'goal' %}
+      Mål av {{ d.player }}{{ ', assist ' ~ d.assist if d.assist }}, {{ d.team }}.
+      Ställning {{ d.score }}.
+    {% elif d.type == 'penalty' %}
+      Utvisning, {{ d.player or 'okänd spelare' }}, {{ d.team }}{{ ', ' ~ d.penalty if d.penalty }}.
+    {% elif d.type == 'match_started' %}
+      Avspark i {{ d.match }}.
+    {% else %}
+      Slutsignal i {{ d.match }}. Slutresultat {{ d.score }}.
+    {% endif %}
+actions:
+  - action: tts.speak
+    target:
+      entity_id: tts.google_translate_sv_se
+    data:
+      media_player_entity_id: media_player.vardagsrum
+      message: "{{ text | trim }}"

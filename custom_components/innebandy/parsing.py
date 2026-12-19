@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 from .const import CURRENT_SEASON_ID, MatchStatus
 from .models import (
     CareerRow,
-    EventTypeIds,
     GoalEvent,
     Match,
     MatchDetail,
@@ -130,28 +129,6 @@ def _optional_float(value: Any) -> float | None:
     return None
 
 
-def parse_event_type_ids(raw: Any) -> EventTypeIds:
-    """Känn igen mål- och utvisningstyper i /matcheventtypes på namnet.
-
-    Specen listar inte namnen, så matchningen är medvetet bred. Hittas
-    inget används reservlogiken i parse_match_detail.
-    """
-    goal: set[int] = set()
-    penalty: set[int] = set()
-    for row in raw if isinstance(raw, list) else []:
-        if not isinstance(row, dict):
-            continue
-        type_id = _optional_id(row.get("MatchEventTypeID"))
-        name = str(row.get("Name") or "").lower()
-        if type_id is None:
-            continue
-        if name.startswith(("mål", "goal")):
-            goal.add(type_id)
-        elif "utvisning" in name or "penalty" in name:
-            penalty.add(type_id)
-    return EventTypeIds(goal=frozenset(goal), penalty=frozenset(penalty))
-
-
 def _sorted_events(raw_match: dict[str, Any]) -> list[dict[str, Any]]:
     events = [e for e in raw_match.get("Events") or [] if isinstance(e, dict)]
     events.sort(
@@ -214,28 +191,20 @@ def _penalty(event: dict[str, Any], is_home: bool | None) -> PenaltyEvent:
     )
 
 
-def parse_match_detail(
-    raw_match: Any, type_ids: EventTypeIds | None = None
-) -> MatchDetail:
+def parse_match_detail(raw_match: Any) -> MatchDetail:
     """Mål, utvisningar och skott ur ett match-objekt från matches/{id}.
 
-    Mål: händelsetyp från /matcheventtypes om den är känd, annars en
-    händelse där ställningen ökar och en spelare är angiven.
-    Utvisning: känd utvisningstyp eller ifylld PenaltyCode.
+    Mål: en händelse där ställningen ökar och en spelare är angiven.
+    Utvisning: ifylld PenaltyCode.
     """
     if not isinstance(raw_match, dict):
         return MatchDetail()
-    ids = type_ids or EventTypeIds()
     goals: list[GoalEvent] = []
     penalties: list[PenaltyEvent] = []
     previous = (0, 0)
     for event in _sorted_events(raw_match):
         score = (_int(event.get("GoalsHomeTeam")), _int(event.get("GoalsAwayTeam")))
-        type_id = _int(event.get("MatchEventTypeID"))
-        if ids.goal:
-            is_goal = type_id in ids.goal
-        else:
-            is_goal = sum(score) > sum(previous)
+        is_goal = sum(score) > sum(previous)
         side = _side(event, raw_match)
         # Vilket lag som gjorde målet syns säkrast på vilken siffra som ökade.
         if score[0] > previous[0] and score[1] == previous[1]:
@@ -248,7 +217,7 @@ def parse_match_detail(
             previous = score
         if is_goal and event.get("PlayerName"):
             goals.append(_goal(event, score, scorer_home))
-        elif type_id in ids.penalty or event.get("PenaltyCode"):
+        elif event.get("PenaltyCode"):
             penalties.append(_penalty(event, side))
 
     shots = [s for s in raw_match.get("ShotsOnGoal") or [] if isinstance(s, dict)]

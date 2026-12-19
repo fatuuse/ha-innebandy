@@ -454,7 +454,7 @@ def test_parse_datetime_saknad_tid():
     assert _parse_datetime("inte-en-tid") is None
 
 
-def test_get_match_detail_parsar_events_med_typer():
+def test_get_match_detail_hamtar_bara_matchen():
     match = {
         "MatchID": 1,
         "Events": [
@@ -472,23 +472,14 @@ def test_get_match_detail_parsar_events_med_typer():
             }
         ],
     }
-    session = FakeSession(
-        {
-            **route(
-                "/public/matcheventtypes",
-                (200, [{"MatchEventTypeID": 1, "Name": "Mål"}]),
-            ),
-            **route("/public/matches/1", (200, match)),
-        }
-    )
+    session = FakeSession(route("/public/matches/1", (200, match)))
     client = make_client(session)
 
     detail = asyncio.run(client.get_match_detail(1))
-    asyncio.run(client.get_match_detail(1))
 
     assert [g.scorer_name for g in detail.goals] == ["Spelare Test"]
-    types_calls = [c for c in session.calls if "matcheventtypes" in c["url"]]
-    assert len(types_calls) == 1  # cachad
+    # /matcheventtypes finns inte i API:et och anropas inte.
+    assert not [c for c in session.calls if "matcheventtypes" in c["url"]]
 
 
 def test_team_competitions_namn():

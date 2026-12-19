@@ -26,7 +26,6 @@ from .const import API_BASE, SEARCH_URL, SEASONS_URL, ObjectTypeId
 from .exceptions import IbisApiError, IbisConnectionError
 from .models import (
     CareerRow,
-    EventTypeIds,
     Match,
     MatchDetail,
     PlayerProfile,
@@ -35,7 +34,6 @@ from .models import (
     TeamInfo,
 )
 from .parsing import (
-    parse_event_type_ids,
     parse_match_detail,
     parse_matches,
     parse_player,
@@ -166,7 +164,6 @@ class IbisApiClient:
         self._logged_matches: set[int] = set()
         self._inflight: dict[str, asyncio.Future[Any]] = {}
         self._teams: dict[tuple[int, int], tuple[float, TeamInfo]] = {}
-        self._event_type_ids: EventTypeIds | None = None
 
     @property
     def auth(self) -> IbisAuth:
@@ -306,27 +303,15 @@ class IbisApiClient:
             _LOGGER.debug("Aktuell säsong enligt API: %s", season)
         return season
 
-    async def get_event_type_ids(self) -> EventTypeIds:
-        """Mål- och utvisningstyper från /matcheventtypes (cachas)."""
-        if self._event_type_ids is None:
-            raw = await self._get(f"{API_BASE}/public/matcheventtypes")
-            self._event_type_ids = parse_event_type_ids(raw)
-            _LOGGER.debug(
-                "Händelsetyper: %d mål, %d utvisning",
-                len(self._event_type_ids.goal),
-                len(self._event_type_ids.penalty),
-            )
-        return self._event_type_ids
-
     async def get_match_detail(self, match_id: int) -> MatchDetail:
-        """Mål, utvisningar och skott för en match (matches/{id})."""
-        try:
-            type_ids = await self.get_event_type_ids()
-        except IbisApiError:
-            type_ids = EventTypeIds()
+        """Mål, utvisningar och skott för en match (matches/{id}).
+
+        /matcheventtypes finns inte (404); mål känns igen på att ställningen
+        ökar och utvisningar på PenaltyCode.
+        """
         data = await self._get(f"{API_BASE}/public/matches/{match_id}")
         self._log_event_fields(match_id, data)
-        return parse_match_detail(data, type_ids)
+        return parse_match_detail(data)
 
     def _log_event_fields(self, match_id: int, data: Any) -> None:
         """Debug: fälten i matchens första händelse, en gång per match

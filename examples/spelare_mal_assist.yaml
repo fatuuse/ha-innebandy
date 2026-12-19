@@ -17,6 +17,7 @@ actions:
       message: >
         {{ trigger.event.data.player }}
         {{ 'gjorde mål' if trigger.event.data.type == 'goal' else 'fick en assist' }}
+        {{- ' (assist ' ~ trigger.event.data.assist ~ ')' if trigger.event.data.assist }}
         – {{ trigger.event.data.match }} {{ trigger.event.data.score }}
       data:
         actions: >-

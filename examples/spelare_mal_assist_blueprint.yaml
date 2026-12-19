@@ -51,6 +51,7 @@ actions:
       message: >
         {{ event.player }} ({{ event.team }})
         {{ 'gjorde mål' if event.type == 'goal' else 'fick en assist' }}
+        {{- ' (assist ' ~ event.assist ~ ')' if event.assist }}
         – {{ event.match }} {{ event.score }}, period {{ event.period }} {{ event.time }}
       data:
         actions: >-

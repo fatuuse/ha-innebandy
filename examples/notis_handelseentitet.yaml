@@ -24,7 +24,7 @@ actions:
         – {{ trigger.to_state.attributes.match }}
       message: >-
         {% set a = trigger.to_state.attributes %}
-        {% if a.event_type == 'goal' %}{{ a.player }} ({{ a.team }}) · {{ a.score }}
+        {% if a.event_type == 'goal' %}{{ a.player }}{{ ', assist ' ~ a.assist if a.assist }} ({{ a.team }}) · {{ a.score }}
         {% else %}Slutresultat {{ a.score }}{% endif %}
       data:
         actions: >-

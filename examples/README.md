@@ -9,6 +9,7 @@
 | `notis_alla_lag.yaml` | Notis för alla lag och hallar: avspark, mål, assist, utvisning, periodpaus, slutsignal, matchändring |
 | `notis_handelseentitet.yaml` | Mål och slutsignal via händelseentiteterna (går även att bygga i automationsredigeraren) |
 | `matchandring.yaml` | Notis när en match flyttas, byter hall, ställs in eller skjuts upp |
+| `upplasning_hogtalare.yaml` | Läser upp avspark, mål med assist, utvisning och slutsignal i en högtalare |
 
 Blueprinten kopieras till `config/blueprints/automation/innebandy/`. Övriga
 filer klistras in via YAML-läget i automationsredigeraren.
