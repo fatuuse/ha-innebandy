@@ -62,6 +62,10 @@ class ObjectType(StrEnum):
 # timme vid fel), så att säsongsskiftet tas upp utan omstart.
 SEASON_CHECK_INTERVAL: Final = 30 * 24 * 3600
 
+# En tävling utan tabell (vanligt i ungdomsserier) kontrolleras igen en
+# gång i veckan i stället för varje dygn och efter varje match.
+EMPTY_STANDINGS_RECHECK: Final = 7 * 24 * 3600
+
 # Spelare: statistik och licens ändras sällan, en hämtning per dygn räcker.
 PLAYER_REFRESH_INTERVAL: Final = 24 * 3600
 

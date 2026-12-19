@@ -52,3 +52,6 @@ actions:
         {{ event.player }} ({{ event.team }})
         {{ 'gjorde mål' if event.type == 'goal' else 'fick en assist' }}
         – {{ event.match }} {{ event.score }}, period {{ event.period }} {{ event.time }}
+      data:
+        actions: >-
+          {{ [{'action': 'URI', 'title': 'Öppna match', 'uri': event.url}] if event.url else [] }}

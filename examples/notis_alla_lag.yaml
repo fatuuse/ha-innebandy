@@ -53,3 +53,6 @@ actions:
       message: "{{ text | trim }}"
       data:
         tag: "innebandy-{{ d.match_id }}"
+        # Knapp till matchsidan på stats.innebandy.se (när länken finns).
+        actions: >-
+          {{ [{'action': 'URI', 'title': 'Öppna match', 'uri': d.url}] if d.url else [] }}

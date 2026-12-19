@@ -13,6 +13,10 @@
 Blueprinten kopieras till `config/blueprints/automation/innebandy/`. Övriga
 filer klistras in via YAML-läget i automationsredigeraren.
 
+Notiserna har knappen *Öppna match* som öppnar matchsidan på
+stats.innebandy.se (fältet `url` i eventet). Knappar visas i Home Assistants
+mobilapp; andra notistjänster ignorerar dem.
+
 ## Spelare: mål eller assist
 
 Under pågående match hämtar integrationen matchens händelser och skickar

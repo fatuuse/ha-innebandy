@@ -266,7 +266,7 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         names = {
-            str(r["ObjectID"]): str(r.get("Name") or r["ObjectID"])
+            str(r["ObjectID"]): str(r.get("Name") or r["ObjectID"]).strip()
             for r in self._results
             if r.get("ObjectID")
         }

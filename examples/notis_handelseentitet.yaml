@@ -26,3 +26,6 @@ actions:
         {% set a = trigger.to_state.attributes %}
         {% if a.event_type == 'goal' %}{{ a.player }} ({{ a.team }}) · {{ a.score }}
         {% else %}Slutresultat {{ a.score }}{% endif %}
+      data:
+        actions: >-
+          {{ [{'action': 'URI', 'title': 'Öppna match', 'uri': trigger.to_state.attributes.url}] if trigger.to_state.attributes.url else [] }}

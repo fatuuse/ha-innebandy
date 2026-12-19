@@ -20,6 +20,9 @@ actions:
             data:
               title: Slutsignal
               message: "{{ trigger.event.data.match }} {{ trigger.event.data.score }}"
+              data:
+                actions: >-
+                  {{ [{'action': 'URI', 'title': 'Öppna match', 'uri': trigger.event.data.url}] if trigger.event.data.url else [] }}
       - conditions: "{{ trigger.id == 'mal' }}"
         sequence:
           - action: light.turn_on

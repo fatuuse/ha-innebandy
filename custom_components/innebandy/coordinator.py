@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, TypeVar
 
@@ -20,6 +21,7 @@ from .api import IbisApiClient, count_requests
 from .const import (
     CURRENT_SEASON_ID,
     DOMAIN,
+    EMPTY_STANDINGS_RECHECK,
     EVENT_MATCH_CHANGED,
     EVENT_MATCH_EVENT,
     POLL_INTERVAL_IDLE,
@@ -48,11 +50,13 @@ from .summaries import (
     detail_due,
     goal_events,
     is_active,
+    match_url,
     merge_by_id,
     newly_finished,
     next_update_seconds,
     penalty_events,
     schedule_changes,
+    standings_due,
     stats_url,
     status_events,
 )
@@ -105,7 +109,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self.object_type = object_type
         self.object_id = object_id
         self.team_id = object_id if object_type is ObjectType.TEAM else None
-        self.object_name = object_name
+        # Namn från API:et kan ha avslutande mellanslag (även i redan skapade poster).
+        self.object_name = object_name.strip()
         self._season_option = season_id
         self.season_id = season_id or CURRENT_SEASON_ID
         self.player_ids = players
@@ -123,6 +128,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         # Satt efter säsongsbyte: tabellsensorer från förra säsongen tas bort
         # när den nya säsongens tabeller har hämtats.
         self._prune_standings = False
+        # Tävlings-ID → när tabellen senast var tom (monotonic).
+        self._empty_standings: dict[int, float] = {}
         self._slow_fetched_at: float | None = None
         self._standings: dict[int, Standings] = {}
         self._player_stats: dict[int, PlayerStats] = {}
@@ -184,6 +191,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._team_info = None
         self._details = {}
         self._prune_standings = True
+        self._empty_standings = {}
         self._update_device_url()
 
     @callback
@@ -220,7 +228,12 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
 
     async def _async_update_data(self) -> IbisData:
         with count_requests() as calls:
-            return await self._update(calls)
+            try:
+                return await self._update(calls)
+            except UpdateFailed:
+                # Utan aktuell lagdata får hallen skicka händelserna i stället.
+                self._dedupe.remove_entry(self.config_entry.entry_id)
+                raise
 
     async def _update(self, calls: list[int]) -> IbisData:
         """En uppdatering; calls räknar postens egna HTTP-anrop."""
@@ -247,6 +260,10 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             ) from err
 
         ir.async_delete_issue(self.hass, DOMAIN, self._not_found_issue_id)
+        if self.team_id is not None:
+            self._dedupe.set_team_matches(
+                self.config_entry.entry_id, (m.match_id for m in matches)
+            )
 
         await self._update_details(previous, matches)
         if self._slow_due(previous, matches):
@@ -390,11 +407,13 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._slow_failed = False
         self._team_info = info
         competitions = info.competitions
+        now = time.monotonic()
+        due = standings_due(
+            competitions, self._empty_standings, now, EMPTY_STANDINGS_RECHECK
+        )
+        skipped = len(competitions) - len(due)
         tables = await asyncio.gather(
-            *(
-                self.client.get_standings(cid, name)
-                for cid, name in competitions.items()
-            ),
+            *(self.client.get_standings(cid, competitions[cid]) for cid in due),
             return_exceptions=True,
         )
         for table in tables:
@@ -403,9 +422,13 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
                 _LOGGER.debug("Tabell saknas: %s", type(table).__name__)
             elif table.rows:
                 self._standings[table.competition_id] = table
-            # En tom tabell är ett giltigt svar: många ungdomsserier
-            # publicerar ingen tabell. Då görs inget nytt försök förrän
-            # efter nästa slutsignal.
+                self._empty_standings.pop(table.competition_id, None)
+            else:
+                # En tom tabell är ett giltigt svar: många ungdomsserier
+                # publicerar ingen tabell. Kontrolleras igen om en vecka.
+                self._empty_standings[table.competition_id] = now
+        if skipped:
+            _LOGGER.debug("%d tabeller utan rader hoppas över", skipped)
         if self.player_ids:
             stats = await self._safe(
                 self.client.get_player_stats(list(competitions), set(self.player_ids))
@@ -436,6 +459,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         """
         if include_standings:
             self._slow_fetched_at = None
+            self._empty_standings.clear()
         await self.async_refresh()
 
     # ------------------------------------------------------------ events
@@ -476,20 +500,33 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
 
         events = status_events(previous, matches) + events
         changes = schedule_changes(previous, matches)
+        # Länk till matchsidan, t.ex. för en knapp i notisen.
+        all_by_id = by_id | {m.match_id: m for m in previous}
+        urls = {
+            match_id: match_url(self.season_id, m.competition_id, match_id)
+            for match_id, m in all_by_id.items()
+        }
+        events = [replace(e, url=urls.get(e.match_id)) for e in events]
+        changes = [replace(c, url=urls.get(c.match_id)) for c in changes]
         self.new_events = tuple(events)
         self.new_changes = tuple(changes)
         # Eventbussen: samma händelse bara en gång, även om flera poster
         # (t.ex. ett lag och hallen) bevakar matchen. Händelseentiteten per
         # post påverkas inte.
         source = self.event_source
+        is_venue = self.team_id is None
         fired = 0
         for event in events:
+            if is_venue and self._dedupe.team_tracks(event.match_id):
+                continue  # laget skickar den, med lagets namn
             if self._dedupe.first_time(event_key(event)):
                 self.hass.bus.async_fire(
                     EVENT_MATCH_EVENT, event.as_event_data() | source
                 )
                 fired += 1
         for change in changes:
+            if is_venue and self._dedupe.team_tracks(change.match_id):
+                continue
             if self._dedupe.first_time(change_key(change)):
                 self.hass.bus.async_fire(
                     EVENT_MATCH_CHANGED, change.as_event_data() | source

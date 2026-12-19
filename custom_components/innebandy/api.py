@@ -60,7 +60,8 @@ TRANSIENT_BACKOFF: Final = 0.5
 # bara ett anrop. Kortare än det kortaste live-intervallet.
 GET_CACHE_TTL: Final = 20
 GET_CACHE_MAX: Final = 200
-COMPETITIONS_TTL: Final = 6 * 3600  # sekunder; lagets tävlingar ändras sällan
+COMPETITIONS_TTL: Final = 24 * 3600  # sekunder; tävlingar och trupp ändras sällan,
+# och hämtas ändå om efter varje match (refresh=True)
 
 __all__ = ["ApiStats", "IbisApiClient", "IbisApiError", "IbisConnectionError"]
 

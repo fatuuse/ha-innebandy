@@ -48,7 +48,7 @@ class PlayerCoordinator(DataUpdateCoordinator[PlayerData]):
         )
         self.client = client
         self.object_id = player_id
-        self.object_name = name
+        self.object_name = name.strip()
         self._not_found_issue_id = f"object_not_found_{entry.entry_id}"
 
     async def _async_update_data(self) -> PlayerData:
