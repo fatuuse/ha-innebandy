@@ -29,7 +29,7 @@ variables:
     }[typ] }} – {{ d.name }}
   text: >-
     {% if typ in ['goal', 'assist'] %}
-      {{ d.player }} ({{ d.team }}) · {{ d.match }} {{ d.score }} · period {{ d.period }} {{ d.time }}
+      {{ d.player }}{{ ', assist ' ~ d.assist if d.assist }} ({{ d.team }}) · {{ d.match }} {{ d.score }} · period {{ d.period }} {{ d.time }}
     {% elif typ == 'penalty' %}
       {{ d.player or 'Okänd spelare' }} ({{ d.team }}){{ ' – ' ~ d.penalty if d.penalty }} · {{ d.match }} · period {{ d.period }} {{ d.time }}
     {% elif typ == 'match_changed' %}
@@ -40,6 +40,7 @@ variables:
       {% else %}uppskjuten{% endif %}
     {% else %}
       {{ d.match }}{{ ' ' ~ d.score if d.score }}
+      {{- ' · period ' ~ d.period if d.period and typ in ['period_ended', 'period_started'] }}
     {% endif %}
 conditions:
   # Ta bort typer du inte vill ha notis om.

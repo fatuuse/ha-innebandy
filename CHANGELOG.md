@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.4] - 2026-12-19
+### Fixat
+- period_started, period_ended och match_ended har periodnummer (tidigare null); avspark är period 1
+
+### Ändrat
+- /matcheventtypes anropas inte längre (gav alltid 404); mål känns igen på att ställningen ökar och utvisningar på PenaltyCode
+
+### Tillagt
+- Målets event har fälten assist och assist_id, så målskytt och assist kan visas i samma notis; assist skickas fortfarande även som eget event
+- Exempel: upplasning_hogtalare.yaml (uppläsning i högtalare); notisexemplen visar assist i målnotisen
+
 ## [0.3.3] - 2026-12-19
 ### Tillagt
 - Event (innebandy_match_event, innebandy_match_changed och händelseentiteten) har fältet url med länk till matchsidan på stats.innebandy.se; exemplen har knappen Öppna match

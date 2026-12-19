@@ -344,10 +344,17 @@ def test_goal_events_mal_och_assist():
     assert data["score"] == "2 – 1"
     assert data["time"] == "04:07"
     assert events[1].as_event_data()["player"] == "Spelare Assist"
+    # Målet bär även assisten, så en notis kan visa båda.
+    assert data["assist"] == "Spelare Assist"
+    assert data["assist_id"] is not None
+    assert events[1].as_event_data()["assist"] is None
 
 
 def test_goal_events_utan_assist():
-    assert len(summaries.goal_events(_match(), [_goal(11, 1, assist=False)])) == 1
+    events = summaries.goal_events(_match(), [_goal(11, 1, assist=False)])
+    assert len(events) == 1
+    assert events[0].as_event_data()["assist"] is None
+    assert events[0].as_event_data()["assist_id"] is None
 
 
 def test_penalty_events():
@@ -382,6 +389,34 @@ def test_status_events():
         (4, EventType.MATCH_ENDED),
     ]
     assert events[3].score == "2 – 1"
+    # Utan känd period: avspark är period 1, periodstart minst period 2.
+    assert [e.period for e in events] == [1, None, 2, None]
+
+
+def test_status_events_periodnummer():
+    old = [
+        _match(match_id=2, status=MatchStatus.IN_PROGRESS),
+        _match(match_id=3, status=MatchStatus.INTERMISSION),
+        _match(match_id=4, status=MatchStatus.IN_PROGRESS),
+    ]
+    new = [
+        _match(match_id=2, status=MatchStatus.INTERMISSION),
+        _match(match_id=3, status=MatchStatus.IN_PROGRESS),
+        _match(match_id=4, status=MatchStatus.FINISHED),
+    ]
+    events = summaries.status_events(old, new, {2: 1, 3: 2, 4: 3})
+    # Paus efter period 1, start av period 3, slutsignal efter period 3.
+    assert [e.period for e in events] == [1, 3, 3]
+
+
+def test_status_period_fran_periodresultat():
+    match = _match(status=MatchStatus.INTERMISSION)
+    match = replace(match, period_scores=((1, 0), (0, 2)))
+    assert summaries.status_period(EventType.PERIOD_ENDED, match, None) == 2
+    assert summaries.status_period(EventType.PERIOD_STARTED, match, None) == 3
+    # Den högre av känd period och periodresultat används.
+    assert summaries.status_period(EventType.PERIOD_STARTED, match, 1) == 3
+    assert summaries.status_period(EventType.MATCH_STARTED, match, 2) == 1
 
 
 def test_schedule_changes():

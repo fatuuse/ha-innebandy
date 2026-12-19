@@ -611,6 +611,7 @@ def _goal_event(
     player: str,
     player_id: int | None,
 ) -> IbisEvent:
+    is_goal = event_type is EventType.GOAL
     return IbisEvent(
         type=event_type,
         match=match.title,
@@ -622,6 +623,8 @@ def _goal_event(
         player=player,
         player_id=player_id,
         team=event_team(match, goal.team_name, goal.is_home_team),
+        assist=(goal.assist_name or None) if is_goal else None,
+        assist_id=goal.assist_id if is_goal and goal.assist_name else None,
     )
 
 
@@ -637,7 +640,11 @@ def event_team(match: Match, name: str, is_home: bool | None) -> str:
 
 
 def goal_events(match: Match, goals: Iterable[GoalEvent]) -> list[IbisEvent]:
-    """Ett event för målskytten och ett för assisterande spelare (om någon)."""
+    """Ett event för målskytten och ett för assisterande spelare (om någon).
+
+    Målets event har även assist/assist_id, så en notis kan visa båda i ett.
+    Assistens eget event finns kvar för automationer som följer en spelare.
+    """
     result: list[IbisEvent] = []
     for goal in goals:
         result.append(
@@ -681,9 +688,34 @@ _STATUS_EVENTS: Final[dict[tuple[MatchStatus, MatchStatus], EventType]] = {
 }
 
 
-def status_events(old: Iterable[Match], new: Iterable[Match]) -> list[IbisEvent]:
-    """Event för avspark, periodpaus, periodstart och slutsignal."""
+def status_period(event_type: EventType, match: Match, known: int | None) -> int | None:
+    """Periodnummer för en statushändelse.
+
+    known är den period som pågick enligt tidigare händelser (räknat från
+    avspark och periodstarter, eller högsta period bland mål/utvisningar).
+    Periodresultaten (IntermediateResults) anger hur många perioder som är
+    avslutade. None om det inte går att avgöra.
+    """
+    current = max(known or 0, len(match.period_scores))
+    if event_type is EventType.MATCH_STARTED:
+        return 1
+    if event_type is EventType.PERIOD_STARTED:
+        # Efter en paus är det minst period 2.
+        return max(current + 1, 2)
+    return current or None
+
+
+def status_events(
+    old: Iterable[Match],
+    new: Iterable[Match],
+    periods: Mapping[int, int] | None = None,
+) -> list[IbisEvent]:
+    """Event för avspark, periodpaus, periodstart och slutsignal.
+
+    periods: pågående period per match-ID, om den är känd.
+    """
     before = {m.match_id: m.status for m in old}
+    known = periods or {}
     result: list[IbisEvent] = []
     for match in new:
         previous = before.get(match.match_id)
@@ -697,6 +729,7 @@ def status_events(old: Iterable[Match], new: Iterable[Match]) -> list[IbisEvent]
                     match=match.title,
                     match_id=match.match_id,
                     score=match.score_str,
+                    period=status_period(event_type, match, known.get(match.match_id)),
                 )
             )
     return result

@@ -121,14 +121,6 @@ class MatchDetail:
 
 
 @dataclass(frozen=True, slots=True)
-class EventTypeIds:
-    """Händelsetyp-ID:n från /matcheventtypes. Tomma om okända."""
-
-    goal: frozenset[int] = frozenset()
-    penalty: frozenset[int] = frozenset()
-
-
-@dataclass(frozen=True, slots=True)
 class StandingsRow:
     """En rad i en tabell."""
 
@@ -216,6 +208,9 @@ class IbisEvent:
     team: str | None = None
     penalty: str | None = None
     url: str | None = None
+    # Endast för goal: den som assisterade (None om ingen assist).
+    assist: str | None = None
+    assist_id: int | None = None
 
     def as_event_data(self) -> dict[str, str | int | None]:
         """Eventdata som skickas på Home Assistants eventbuss."""
@@ -232,6 +227,8 @@ class IbisEvent:
             "team": self.team,
             "penalty": self.penalty,
             "url": self.url,
+            "assist": self.assist,
+            "assist_id": self.assist_id,
         }
 
 

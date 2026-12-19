@@ -30,6 +30,7 @@ from .const import (
     SEASON_CHECK_INTERVAL,
     SLOW_REFRESH_INTERVAL,
     SLOW_RETRY_INTERVAL,
+    EventType,
     ObjectType,
 )
 from .dedupe import EventDeduplicator, change_key, event_key
@@ -130,6 +131,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._prune_standings = False
         # Tävlings-ID → när tabellen senast var tom (monotonic).
         self._empty_standings: dict[int, float] = {}
+        # Match-ID → pågående period enligt skickade statushändelser.
+        self._periods: dict[int, int] = {}
         self._slow_fetched_at: float | None = None
         self._standings: dict[int, Standings] = {}
         self._player_stats: dict[int, PlayerStats] = {}
@@ -193,6 +196,18 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._prune_standings = True
         self._empty_standings = {}
         self._update_device_url()
+
+    def _known_periods(self) -> dict[int, int]:
+        """Pågående period per match: från statushändelser, annars högsta
+        period bland matchens mål och utvisningar."""
+        periods = dict(self._periods)
+        for match_id, detail in self._details.items():
+            seen = [g.period for g in detail.goals] + [
+                p.period for p in detail.penalties
+            ]
+            if seen:
+                periods[match_id] = max(periods.get(match_id, 0), *seen)
+        return periods
 
     @callback
     def _remove_old_standings(self) -> None:
@@ -498,7 +513,13 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         if first_update:
             return
 
-        events = status_events(previous, matches) + events
+        status = status_events(previous, matches, self._known_periods())
+        for event in status:
+            if event.type is EventType.MATCH_ENDED:
+                self._periods.pop(event.match_id, None)
+            elif event.period is not None:
+                self._periods[event.match_id] = event.period
+        events = status + events
         changes = schedule_changes(previous, matches)
         # Länk till matchsidan, t.ex. för en knapp i notisen.
         all_by_id = by_id | {m.match_id: m for m in previous}

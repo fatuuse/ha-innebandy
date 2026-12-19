@@ -67,6 +67,8 @@ Uppdateras en gång per dygn (två anrop).
 - `innebandy_match_event`: `goal`, `assist`, `penalty`, `match_started`,
   `period_ended`, `period_started`, `match_ended` – med match, ställning,
   period, tid och (för mål, assist, utvisning) spelare och lag.
+  Målets event har även `assist` och `assist_id`, så en notis kan visa
+  målskytt och assist i ett; assist skickas dessutom som eget event.
 - `innebandy_match_changed`: `time`, `venue`, `cancelled`, `postponed` –
   med gammalt och nytt värde.
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from custom_components.innebandy.const import MatchStatus
 from custom_components.innebandy.parsing import (
-    parse_event_type_ids,
     parse_goal_events,
     parse_match,
     parse_match_detail,
@@ -160,7 +159,7 @@ def test_parse_match_extra_falt():
     assert match.period_scores == ((0, 2), (1, 0))
 
 
-def test_parse_match_detail_med_typ_id_och_skott():
+def test_parse_match_detail_mal_utvisning_och_skott():
     raw = {
         "Events": [
             _event(1, 2, 1, 0, MatchEventTypeID=1, PlayerName="Spelare A"),
@@ -172,6 +171,7 @@ def test_parse_match_detail_med_typ_id_och_skott():
                 MatchEventTypeID=7,
                 PlayerName="Spelare B",
                 PenaltyName="Slag",
+                PenaltyCode="201",
             ),
         ],
         "ShotsOnGoal": [
@@ -179,18 +179,8 @@ def test_parse_match_detail_med_typ_id_och_skott():
             {"Period": 2, "ShotsHomeTeam": 3, "ShotsAwayTeam": 4},
         ],
     }
-    ids = parse_event_type_ids(
-        [
-            {"MatchEventTypeID": 1, "Name": "Mål"},
-            {"MatchEventTypeID": 7, "Name": "Utvisning 2 min"},
-            {"MatchEventTypeID": 9, "Name": "Timeout"},
-        ]
-    )
+    detail = parse_match_detail(raw)
 
-    detail = parse_match_detail(raw, ids)
-
-    assert ids.goal == {1}
-    assert ids.penalty == {7}
     assert [g.scorer_name for g in detail.goals] == ["Spelare A"]
     assert [p.penalty for p in detail.penalties] == ["Slag"]
     assert (detail.shots_home, detail.shots_away) == (8, 6)
