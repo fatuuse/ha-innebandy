@@ -252,7 +252,26 @@ class IbisApiClient:
                     self.stats.last_error = f"HTTP {resp.status}"
                     _LOGGER.debug("HTTP %d för %s: %s", resp.status, path, text[:200])
                     raise IbisApiError(resp.status, text)
-                return await resp.json()
+                try:
+                    # content_type=None: en proxy kan svara 200 med HTML
+                    # eller fel Content-Type; det ska inte bli ett krasch.
+                    return await resp.json(content_type=None)
+                except ValueError:
+                    if attempt < TRANSIENT_RETRIES:
+                        delay = TRANSIENT_BACKOFF * (2**attempt)
+                        attempt += 1
+                        self.stats.retries += 1
+                        _LOGGER.debug(
+                            "Ogiltig JSON för %s – försök %d om %.1fs",
+                            path,
+                            attempt + 1,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+                    self.stats.errors += 1
+                    self.stats.last_error = "ogiltig JSON"
+                    raise IbisApiError(resp.status, "ogiltig JSON") from None
 
     def _url_with_query(self, url: str, params: dict[str, str] | None = None) -> str:
         if not params:

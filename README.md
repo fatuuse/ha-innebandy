@@ -35,7 +35,10 @@ spelprogram eller hallens sida för säsongen.
 | Tabell *tävling* (lag) | placering | poäng, matcher, målskillnad, hela tabellen |
 | *Spelare* (lag, valfritt) | poäng | mål, assist, matcher, utvisningsminuter |
 
-Matchsensorerna visar lagets logga. Hela tabellen (`table`) och truppen
+Matchsensorerna visar motståndarens logga (hallar: hemmalagets); den egna
+loggan finns i attributet `own_logo` och visas på truppsensorn. Attributet
+`url` länkar till matchsidan på stats.innebandy.se, och kalenderns händelser
+har samma länk i beskrivningen. Hela tabellen (`table`) och truppen
 (`players`, `leaders`) sparas inte i historiken. Tabellsensorer skapas för lagets tävlingar och läggs till automatiskt när
 en ny tävling dyker upp. Vid säsongsbyte tas förra säsongens tabellsensorer bort.
 En tävling utan tabell kontrolleras igen en gång i veckan.

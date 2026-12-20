@@ -454,3 +454,13 @@ def test_parse_player_career():
     assert not rows[2].current
     assert parse_player_career(None) == ()
     assert parse_player_career({"PlayerCareerRows": None}) == ()
+
+
+def test_parse_matches_hoppar_over_trasiga_poster(caplog):
+    good = dict(RAW_MATCH)
+    matches = parse_matches([good, "inte en match", {"MatchID": None}, None])
+    assert [m.match_id for m in matches] == [good["MatchID"]]
+
+    with caplog.at_level("WARNING"):
+        assert parse_matches([{"Foo": 1}, 3]) == []
+    assert any("Inga av 2 matcher" in r.message for r in caplog.records)

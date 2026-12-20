@@ -5,8 +5,10 @@ Separerad från api.py så att den kan testas utan nätverksbibliotek.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
-from typing import Any, Final
+from functools import cache
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from .const import CURRENT_SEASON_ID, MatchStatus
@@ -26,14 +28,19 @@ from .models import (
     TeamLeader,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
+
 # API:et skickar MatchDateTime utan tidszon ("2026-09-26T13:00:00") –
 # tiden är svensk lokal tid. Normaliseras alltid till UTC så att
 # jämförelser mot datetime.utcnow()/dt_util.utcnow() aldrig kraschar
 # på naive-vs-aware (TypeError).
-# ZoneInfo läses från disk en gång när modulen importeras. HA importerar
-# integrationer utanför event-loopen, så det blockerar inte. Modulen ska vara
-# fri från homeassistant-importer, därför inte dt_util.get_time_zone().
-API_TIMEZONE: Final = ZoneInfo("Europe/Stockholm")
+@cache
+def api_timezone() -> ZoneInfo:
+    """Tidszonen API:et anger tider i. Läses från disk första gången den
+    behövs och cachas sedan. Modulen ska vara fri från homeassistant-
+    importer, därför inte dt_util.get_time_zone()."""
+    return ZoneInfo("Europe/Stockholm")
 
 
 def parse_match(raw: dict[str, Any]) -> Match:
@@ -92,10 +99,31 @@ def parse_match(raw: dict[str, Any]) -> Match:
 
 
 def parse_matches(raw_list: Any) -> list[Match]:
-    """Parsa en lista av matcher. Returnerar tom lista på oväntad form."""
+    """Parsa en lista av matcher. Returnerar tom lista på oväntad form.
+
+    Poster som inte går att tolka hoppas över och räknas; att alla poster
+    faller bort loggas som varning (API:et har troligen ändrat form).
+    """
     if not isinstance(raw_list, list):
         return []
-    return [parse_match(m) for m in raw_list]
+    matches: list[Match] = []
+    bad = 0
+    for raw in raw_list:
+        if not isinstance(raw, dict) or not _optional_id(raw.get("MatchID")):
+            bad += 1
+            continue
+        try:
+            matches.append(parse_match(raw))
+        except (TypeError, ValueError, AttributeError) as err:
+            bad += 1
+            _LOGGER.debug("Match kunde inte tolkas: %s", type(err).__name__)
+    if bad and not matches:
+        _LOGGER.warning(
+            "Inga av %d matcher kunde tolkas; API:ets svar kan ha ändrats", bad
+        )
+    elif bad:
+        _LOGGER.debug("%d av %d matcher kunde inte tolkas", bad, len(raw_list))
+    return matches
 
 
 def _parse_datetime(dt_str: str) -> datetime | None:
@@ -111,7 +139,7 @@ def _parse_datetime(dt_str: str) -> datetime | None:
     except (ValueError, TypeError):
         return None
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=API_TIMEZONE).astimezone(UTC)
+        return dt.replace(tzinfo=api_timezone()).astimezone(UTC)
     return dt.astimezone(UTC)
 
 

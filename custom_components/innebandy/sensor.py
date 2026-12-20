@@ -68,6 +68,7 @@ SENSORS: Final[tuple[IbisSensorEntityDescription, ...]] = (
         translation_key="squad",
         value_fn=lambda d: d.squad_count,
         attributes_fn=lambda d: d.squad_attributes,
+        picture_fn=lambda d: d.team_logo,
         team_only=True,
     ),
     IbisSensorEntityDescription(

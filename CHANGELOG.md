@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.5] - 2026-12-20
+### Ändrat
+- Matchsensorerna (nästa, pågående, senaste) visar motståndarens logga i stället för den egna; hallar visar hemmalagets
+- Truppsensorn visar lagets egen logga
+- Tidszonen läses först när den behövs (inte vid import)
+
+### Tillagt
+- Matchsensorerna har attributen url (matchsidan på stats.innebandy.se), own_logo, opponent_logo, home_logo och away_logo
+- Kalenderns händelser har länken till matchsidan i beskrivningen; kalenderentiteten har next_url och live_url
+- CI: månatlig kontroll mot det riktiga API:et (live-check.yml, scripts/live_check.py) med integrationens egen klient
+- CI: hassfest och HACS-validering körs en gång i månaden (efter Home Assistants månadsrelease) i stället för varje dygn
+
+### Fixat
+- Svar med HTTP 200 men ogiltig JSON (t.ex. HTML från en proxy) räknas som tillfälligt fel och försöks igen med backoff, i stället för ett oväntat fel
+- Matcher som inte går att tolka hoppas över och räknas; varning i loggen om inga matcher alls kunde tolkas
+- Tokenets utgångstid läses ur JWT:ets exp-claim (tidigare antogs 28 minuter)
+
 ## [0.3.4] - 2026-12-19
 ### Fixat
 - period_started, period_ended och match_ended har periodnummer (tidigare null); avspark är period 1
