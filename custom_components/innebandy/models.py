@@ -299,6 +299,7 @@ class IbisData:
     player_values: dict[int, int] = field(default_factory=dict)
     player_pictures: dict[int, str] = field(default_factory=dict)
     player_attributes: dict[int, dict[str, AttrValue]] = field(default_factory=dict)
+    team_logo: str | None = None
     squad_count: int | None = None
     squad_attributes: dict[str, AttrValue] = field(default_factory=dict)
 

@@ -264,6 +264,8 @@ def calendar_entry(
     if class_name and class_name.lower() not in match.competition.lower():
         parts.append(class_name)
     description = " · ".join(parts)
+    if url := match_url(match.season_id, match.competition_id, match.match_id):
+        description = f"{description}\n{url}" if description else url
     return CalendarEntry(
         start=match.dt,
         end=match.dt + MATCH_DURATION,
@@ -388,19 +390,52 @@ def search_label(result: Mapping[str, Any], match_count: int | None) -> str:
 # ----------------------------------------------------------- attribut
 
 
+def own_logo(match: Match | None, team_id: int | None) -> str | None:
+    """Det bevakade lagets logga i matchen (None för hallar)."""
+    if match is None or team_id is None:
+        return None
+    if team_id == match.home_team_id:
+        return match.home_logo
+    if team_id == match.away_team_id:
+        return match.away_logo
+    return None
+
+
+def opponent_logo(match: Match | None, team_id: int | None) -> str | None:
+    """Motståndarens logga (None för hallar)."""
+    if match is None or team_id is None:
+        return None
+    if team_id == match.home_team_id:
+        return match.away_logo
+    if team_id == match.away_team_id:
+        return match.home_logo
+    return None
+
+
 def picture(match: Match | None, team_id: int | None) -> str | None:
-    """Det bevakade lagets logga, annars hemmalagets."""
+    """Bild för en matchsensor: motståndarens logga för lag, hemmalagets
+    för hallar (där det inte finns något eget lag)."""
     if match is None:
         return None
-    if team_id is not None and team_id == match.away_team_id:
-        return match.away_logo
-    return match.home_logo
+    if team_id is None:
+        return match.home_logo
+    return opponent_logo(match, team_id)
+
+
+def team_logo(matches: Iterable[Match], team_id: int | None) -> str | None:
+    """Lagets egen logga, från första match där den finns."""
+    return next((logo for m in matches if (logo := own_logo(m, team_id))), None)
 
 
 def match_attributes(
-    match: Match | None, detail: MatchDetail | None = None
+    match: Match | None,
+    detail: MatchDetail | None = None,
+    team_id: int | None = None,
 ) -> dict[str, AttrValue]:
-    """Attribut för en match-sensor."""
+    """Attribut för en match-sensor.
+
+    Sensorns bild är motståndarens logga; den egna finns i own_logo.
+    """
     if match is None:
         return {}
     attrs: dict[str, AttrValue] = {
@@ -411,6 +446,11 @@ def match_attributes(
         "venue": match.venue,
     }
     optional: dict[str, AttrValue] = {
+        "url": match_url(match.season_id, match.competition_id, match.match_id),
+        "own_logo": own_logo(match, team_id),
+        "opponent_logo": opponent_logo(match, team_id),
+        "home_logo": match.home_logo,
+        "away_logo": match.away_logo,
         "team_class": class_label(match) or None,
         "start_time": match.dt.isoformat() if match.dt else None,
         "score": match.score_str,
@@ -451,6 +491,14 @@ def calendar_attributes(
         "next_match_time": nxt.dt.isoformat() if nxt and nxt.dt else None,
         "next_venue": nxt.venue if nxt else None,
         "next_competition": nxt.competition if nxt else None,
+        "next_url": (
+            match_url(nxt.season_id, nxt.competition_id, nxt.match_id) if nxt else None
+        ),
+        "live_url": (
+            match_url(live.season_id, live.competition_id, live.match_id)
+            if live
+            else None
+        ),
         "upcoming_count": upcoming_count,
     }
 
@@ -564,9 +612,9 @@ def build_ibis_data(
         last_match=last,
         last_value=result_line(last),
         last_outcome=outcome(last, team_id),
-        next_attributes=match_attributes(nxt),
+        next_attributes=match_attributes(nxt, team_id=team_id),
         live_attributes=match_attributes(
-            live, details.get(live.match_id) if live else None
+            live, details.get(live.match_id) if live else None, team_id
         ),
         last_attributes=_last_attributes(last, team_id),
         calendar_attributes=calendar_attributes(live, nxt, len(upcoming)),
@@ -584,13 +632,14 @@ def build_ibis_data(
         player_values={pid: p.points for pid, p in players.items()},
         player_pictures={pid: p.image_url for pid, p in players.items() if p.image_url},
         player_attributes={pid: player_attributes(p) for pid, p in players.items()},
+        team_logo=team_logo(matches, team_id),
         squad_count=len(team_info.players) if team_info else None,
         squad_attributes=squad_attributes(team_info) if team_info else {},
     )
 
 
 def _last_attributes(last: Match | None, team_id: int | None) -> dict[str, AttrValue]:
-    attrs = match_attributes(last)
+    attrs = match_attributes(last, team_id=team_id)
     result = outcome(last, team_id)
     if result is not None:
         attrs["outcome"] = str(result)

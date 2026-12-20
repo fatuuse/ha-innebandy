@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
+import json
 import logging
 from datetime import UTC, datetime, timedelta
 from types import ModuleType
+from typing import Final
 
 import aiohttp
 
@@ -19,6 +22,29 @@ except ImportError:  # signing.py får utelämnas när koden delas
     _signing = None
 
 _LOGGER = logging.getLogger(__name__)
+
+
+# Används om tokenet inte har ett läsbart exp-claim (observerad livslängd).
+DEFAULT_TOKEN_LIFETIME: Final = timedelta(minutes=28)
+
+
+def token_expiry(token: str, now: datetime) -> datetime:
+    """Utgångstid ur JWT:ets exp-claim, annars now + DEFAULT_TOKEN_LIFETIME.
+
+    Signaturen kontrolleras inte; värdet används bara för att veta när ett
+    nytt token ska hämtas. Ett exp som redan passerat eller ligger orimligt
+    långt fram (mer än ett dygn) ignoreras.
+    """
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(payload))
+        exp = datetime.fromtimestamp(float(claims["exp"]), UTC)
+    except (IndexError, KeyError, TypeError, ValueError, OverflowError):
+        return now + DEFAULT_TOKEN_LIFETIME
+    if not now < exp <= now + timedelta(days=1):
+        return now + DEFAULT_TOKEN_LIFETIME
+    return exp
 
 
 class IbisAuth:
@@ -89,7 +115,7 @@ class IbisAuth:
         except (KeyError, TypeError) as err:
             raise IbisAuthError("startkit saknar accessToken") from err
 
-        self._expires_at = datetime.now(UTC) + timedelta(minutes=28)
+        self._expires_at = token_expiry(self._token, datetime.now(UTC))
         _LOGGER.debug(
             "Nytt token hämtat (giltigt till %s)", self._expires_at.isoformat()
         )

@@ -139,7 +139,9 @@ async def test_kalender_handelser(
     events = response["calendar.testlag_a_p2014b_calendar"]["events"]
     assert [e["summary"] for e in events] == ["Testlag A P2014B – Testlag B"]
     assert events[0]["location"] == "Testhallen"
-    assert events[0]["description"] == "Testserien"
+    assert events[0]["description"].startswith(
+        "Testserien\nhttps://stats.innebandy.se/"
+    )
 
 
 async def test_nasta_match_sensor_och_attribut(
@@ -159,6 +161,7 @@ async def test_nasta_match_sensor_och_attribut(
     assert state.attributes["device_class"] == "timestamp"
     assert state.attributes["broadcast_url"] == "https://example.invalid/tv"
     assert state.attributes["home_team"] == "Testlag A"
+    assert state.attributes["url"].startswith("https://stats.innebandy.se/sasong/")
 
 
 async def test_hall_uppdateras_en_gang_per_dygn(

@@ -264,10 +264,39 @@ def test_live_attribut_med_detaljer():
     assert data.live_attributes["last_goal"] == "Spelare Test (Testlag A)"
 
 
-def test_picture_bevakat_lag():
+def test_picture_visar_motstandaren():
     match = _match(home_team_id=1, away_team_id=2, home_logo="h.png", away_logo="a.png")
-    assert summaries.picture(match, 2) == "a.png"
+    # Bevakat lag borta: motståndaren är hemmalaget, och tvärtom.
+    assert summaries.picture(match, 2) == "h.png"
+    assert summaries.picture(match, 1) == "a.png"
+    # Hall: inget eget lag, hemmalagets logga.
     assert summaries.picture(match, None) == "h.png"
+    assert summaries.own_logo(match, 2) == "a.png"
+    assert summaries.opponent_logo(match, 2) == "h.png"
+    assert summaries.own_logo(match, None) is None
+
+
+def test_team_logo_och_matchattribut():
+    away = _match(
+        match_id=1, home_team_id=5, away_team_id=2, home_logo="x.png", away_logo="a.png"
+    )
+    assert summaries.team_logo([away], 2) == "a.png"
+    assert summaries.team_logo([away], None) is None
+
+    match = replace(away, competition_id=900001, season_id=44)
+    attrs = summaries.match_attributes(match, team_id=2)
+    assert attrs["own_logo"] == "a.png"
+    assert attrs["opponent_logo"] == "x.png"
+    assert attrs["url"] == "https://stats.innebandy.se/sasong/44/serie/900001/match/1"
+
+
+def test_calendar_entry_har_lank_till_matchen():
+    match = replace(_match(match_id=7), competition_id=900001, season_id=44)
+    entry = summaries.calendar_entry(match)
+    assert entry is not None
+    assert entry.description.endswith(
+        "\nhttps://stats.innebandy.se/sasong/44/serie/900001/match/7"
+    )
 
 
 # -------------------------------------------------------------- tabell

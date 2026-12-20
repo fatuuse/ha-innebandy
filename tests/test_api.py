@@ -37,7 +37,7 @@ class FakeResponse:
             return self._body
         return json.dumps(self._body)
 
-    async def json(self) -> Any:
+    async def json(self, **_kwargs: Any) -> Any:
         if isinstance(self._body, str):
             return json.loads(self._body) if self._body else None
         return self._body
@@ -609,3 +609,56 @@ def test_get_competition_matches_filtrerar_lag():
 
     assert [m.match_id for m in result] == [1]
     assert not [c for c in session.calls if "livematches" in c["url"]]
+
+
+def test_ogiltig_json_provas_igen(monkeypatch):
+    """200 med HTML (t.ex. från en proxy) räknas som tillfälligt fel."""
+    monkeypatch.setattr(api_module, "TRANSIENT_BACKOFF", 0)
+    session = FakeSession(
+        route(
+            "/public/venues/222222",
+            (200, "<html>Bad gateway</html>"),
+            (200, {"Name": "Hallen"}),
+        )
+    )
+    client = make_client(session)
+    assert asyncio.run(client.validate_venue(222222)) == "Hallen"
+    assert client.stats.retries == 1
+
+
+def test_ogiltig_json_ger_api_fel(monkeypatch):
+    monkeypatch.setattr(api_module, "TRANSIENT_BACKOFF", 0)
+    session = FakeSession(route("/public/venues/222222", (200, "<html></html>")))
+    client = make_client(session)
+    with pytest.raises(IbisApiError):
+        asyncio.run(client.validate_venue(222222))
+
+
+def _jwt(claims: dict[str, Any]) -> str:
+    import base64
+
+    def part(data: dict[str, Any]) -> str:
+        raw = json.dumps(data).encode()
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    return f"{part({'alg': 'none'})}.{part(claims)}.sig"
+
+
+def test_token_expiry_fran_exp_claim():
+    from custom_components.innebandy.auth import token_expiry
+
+    now = datetime(2026, 12, 19, 12, 0, tzinfo=UTC)
+    exp = now + timedelta(minutes=15)
+    assert token_expiry(_jwt({"exp": exp.timestamp()}), now) == exp
+    # Saknat, passerat eller orimligt exp ger standardlivslängden.
+    default = now + timedelta(minutes=28)
+    assert token_expiry("inte-ett-jwt", now) == default
+    assert token_expiry(_jwt({"sub": "x"}), now) == default
+    assert (
+        token_expiry(_jwt({"exp": (now - timedelta(minutes=1)).timestamp()}), now)
+        == default
+    )
+    assert (
+        token_expiry(_jwt({"exp": (now + timedelta(days=2)).timestamp()}), now)
+        == default
+    )
