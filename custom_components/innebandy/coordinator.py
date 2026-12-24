@@ -24,6 +24,7 @@ from .const import (
     EMPTY_STANDINGS_RECHECK,
     EVENT_MATCH_CHANGED,
     EVENT_MATCH_EVENT,
+    PLAY_LIVE_INTERVAL,
     POLL_INTERVAL_IDLE,
     POLL_PROFILES,
     SEASON_AUTO,
@@ -42,20 +43,24 @@ from .models import (
     MatchChange,
     MatchDetail,
     PlayerStats,
+    PlayGame,
     Standings,
     TeamInfo,
 )
+from .play import PlayClient
 from .summaries import (
     active_competition_ids,
     build_ibis_data,
     detail_due,
     goal_events,
     is_active,
+    link_play_games,
     match_url,
     merge_by_id,
     newly_finished,
     next_update_seconds,
     penalty_events,
+    play_events,
     schedule_changes,
     standings_due,
     stats_url,
@@ -98,6 +103,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         live_interval: int | None = None,
         events_enabled: bool | None = None,
         dedupe: EventDeduplicator | None = None,
+        play: PlayClient | None = None,
+        play_channel: str | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -121,6 +128,14 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             self.profile.events if events_enabled is None else events_enabled
         )
         self._polls_since_detail: dict[int, int] = {}
+        # Innebandy Play (valfritt, bara lag): sändningar och höjdpunkter.
+        self._play = play if play_channel else None
+        self.play_channel = play_channel
+        self._play_games: list[PlayGame] = []
+        self._play_replays: list[PlayGame] | None = None  # None = aldrig hämtat
+        self._play_fetched_at = 0.0
+        self._play_links: dict[int, PlayGame] = {}
+        self._play_events: list[IbisEvent] = []
         self._not_found_issue_id = f"object_not_found_{entry.entry_id}"
 
         self._last_full_fetch = 0.0
@@ -196,6 +211,59 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._prune_standings = True
         self._empty_standings = {}
         self._update_device_url()
+
+    async def _update_play(
+        self, matches: list[Match], *, refresh_replays: bool, active: bool
+    ) -> None:
+        """Sändningar och höjdpunkter från Innebandy Play.
+
+        Matcherna hämtas med tabellen (en gång per dygn och efter match) och
+        högst var PLAY_LIVE_INTERVAL kring och under match; repriserna med
+        tabellen. Fel här stoppar aldrig resten av uppdateringen.
+        """
+        self._play_events = []
+        if self._play is None or not self.play_channel:
+            return
+        now = time.monotonic()
+        first = self._play_replays is None
+        due = (
+            first
+            or refresh_replays
+            or (active and now - self._play_fetched_at >= PLAY_LIVE_INTERVAL)
+        )
+        if not due:
+            return
+        previous_games = self._play_games
+        previous_replays = self._play_replays
+        try:
+            games = await self._play.games(self.play_channel)
+            replays = (
+                await self._play.replays(self.play_channel)
+                if first or refresh_replays
+                else previous_replays or []
+            )
+        except IbisError as err:
+            _LOGGER.debug("Innebandy Play kunde inte hämtas: %s", type(err).__name__)
+            return
+        self._play_fetched_at = now
+        self._play_games = games
+        self._play_replays = replays
+        self._play_links = link_play_games(matches, [*games, *replays])
+        self._play_events = play_events(
+            previous_games,
+            games,
+            previous_replays,
+            replays,
+            self._play_links,
+            matches,
+        )
+        _LOGGER.debug(
+            "Innebandy Play: %d matcher (%d live), %d repriser, %d kopplade",
+            len(games),
+            sum(g.is_live for g in games),
+            len(replays),
+            len(self._play_links),
+        )
 
     def _known_periods(self) -> dict[int, int]:
         """Pågående period per match: från statushändelser, annars högsta
@@ -281,11 +349,14 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             )
 
         await self._update_details(previous, matches)
-        if self._slow_due(previous, matches):
+        slow_done = self._slow_due(previous, matches)
+        if slow_done:
             await self._update_slow_data(refresh_team=newly_finished(previous, matches))
             if self._prune_standings and not self._slow_failed:
                 self._prune_standings = False
                 self._remove_old_standings()
+        active = any(is_active(m, now) for m in matches)
+        await self._update_play(matches, refresh_replays=slow_done, active=active)
 
         data = build_ibis_data(
             matches,
@@ -296,10 +367,10 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             standings=self._standings,
             players=self._player_stats,
             team_info=self._team_info,
+            play_links=self._play_links,
+            play_replays=self._play_replays or (),
         )
         self._fire_events(previous, matches)
-
-        active = any(is_active(m, now) for m in matches)
         interval = next_update_seconds(
             matches,
             now,
@@ -529,6 +600,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         }
         events = [replace(e, url=urls.get(e.match_id)) for e in events]
         changes = [replace(c, url=urls.get(c.match_id)) for c in changes]
+        # Innebandy Play har egen länk (sändningen eller höjdpunkten).
+        events += self._play_events
         self.new_events = tuple(events)
         self.new_changes = tuple(changes)
         # Eventbussen: samma händelse bara en gång, även om flera poster

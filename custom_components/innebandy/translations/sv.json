@@ -46,19 +46,23 @@
     "step": {
       "init": {
         "title": "Alternativ",
-        "description": "Säsongs-ID som matcher hämtas för (0 = automatiskt). Endast lag: uppdateringsintervall kring och under match (längre ger färre anrop men senare notiser), matchhändelser (kräver extra anrop under match) och spelare att följa – namn, spelar-ID:n eller länkar till spelarsidan, separerade med komma. Sensorerna visar spelarens statistik för just det här laget. Hallar hämtas en gång per dygn.",
+        "description": "Säsongs-ID som matcher hämtas för (0 = automatiskt). Endast lag: uppdateringsintervall kring och under match (längre ger färre anrop men senare notiser), matchhändelser (kräver extra anrop under match), spelare att följa – namn, spelar-ID:n eller länkar till spelarsidan, separerade med komma; sensorerna visar spelarens statistik för just det här laget – och Innebandy Play: sändningar och höjdpunkter från play.innebandy.se (extra anrop kring match och en gång per dygn). Lagets kanal hittas automatiskt; ange namn eller länk om sökningen inte hittar den. Hallar hämtas en gång per dygn.",
         "data": {
           "season_id": "Säsongs-ID",
           "players": "Spelare att följa (endast lag)",
           "live_interval": "Uppdateringsintervall under match",
-          "events": "Skicka matchhändelser (mål, assist, utvisningar)"
+          "events": "Skicka matchhändelser (mål, assist, utvisningar)",
+          "play": "Kontrollera Innebandy Play (sändningar och höjdpunkter)",
+          "play_channel": "Kanal på Innebandy Play (valfritt)"
         }
       }
     },
     "error": {
       "player_not_found": "Ingen spelare hittades för \"{player}\". Kontrollera stavningen eller ange spelar-ID.",
       "player_ambiguous": "Flera spelare heter \"{player}\". Ange spelar-ID i stället.",
-      "cannot_connect": "Kunde inte ansluta till Innebandy-API:et. Kontrollera nätverket och försök igen."
+      "cannot_connect": "Kunde inte ansluta till Innebandy-API:et. Kontrollera nätverket och försök igen.",
+      "play_channel_not_found": "Lagets kanal på Innebandy Play hittades inte. Ange kanalens namn eller en länk till den.",
+      "play_cannot_connect": "Kunde inte nå Innebandy Play. Försök igen senare."
     },
     "abort": {
       "no_options": "Spelare har inga alternativ."
@@ -166,6 +170,9 @@
       },
       "player_season_points": {
         "name": "Poäng denna säsong"
+      },
+      "play": {
+        "name": "Innebandy Play"
       }
     },
     "event": {
@@ -181,10 +188,17 @@
               "period_ended": "Periodpaus",
               "period_started": "Periodstart",
               "match_ended": "Slutsignal",
-              "match_changed": "Matchändring"
+              "match_changed": "Matchändring",
+              "broadcast_started": "Sändning startad",
+              "highlight": "Höjdpunkt"
             }
           }
         }
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Uppdatera"
       }
     }
   },

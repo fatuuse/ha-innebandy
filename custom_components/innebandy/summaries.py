@@ -42,6 +42,7 @@ from .models import (
     PlayerData,
     PlayerProfile,
     PlayerStats,
+    PlayGame,
     Standings,
     StandingsRow,
     TeamInfo,
@@ -219,9 +220,16 @@ def team_label(name: str, short: str) -> str:
 
 
 def result_line(match: Match | None) -> str | None:
-    """Resultat med lagnamn, t.ex. "Testlag A 4 – 2 Testlag B"."""
-    if match is None or match.home_score is None or match.away_score is None:
+    """Resultat med lagnamn, t.ex. "Testlag A 4 – 2 Testlag B".
+
+    Många ungdomsserier publicerar inget resultat; då visas matchen
+    ("Testlag A – Testlag B") i stället för okänt, och attributet
+    result_published är false.
+    """
+    if match is None:
         return None
+    if match.home_score is None or match.away_score is None:
+        return match.title
     return (
         f"{match.home_team} {match.home_score} – {match.away_score} {match.away_team}"
     )
@@ -431,6 +439,7 @@ def match_attributes(
     match: Match | None,
     detail: MatchDetail | None = None,
     team_id: int | None = None,
+    play: PlayGame | None = None,
 ) -> dict[str, AttrValue]:
     """Attribut för en match-sensor.
 
@@ -459,6 +468,9 @@ def match_attributes(
         "longitude": match.venue_longitude,
         "broadcast_url": match.broadcast_url,
         "ticket_url": match.ticket_url,
+        "play_url": play.url if play else None,
+        "livestream": play.has_livestream if play else None,
+        "highlight_url": play.highlight_url if play else None,
         "referees": list(match.referees) or None,
         "spectators": match.spectators,
     }
@@ -582,8 +594,11 @@ def build_ibis_data(
     standings: Mapping[int, Standings] | None = None,
     players: Mapping[int, PlayerStats] | None = None,
     team_info: TeamInfo | None = None,
+    play_links: Mapping[int, PlayGame] | None = None,
+    play_replays: Sequence[PlayGame] = (),
 ) -> IbisData:
     """Beräkna allt entities visar – en gång per uppdatering."""
+    links = play_links or {}
     details = details or {}
     standings = dict(standings or {})
     players = dict(players or {})
@@ -612,11 +627,18 @@ def build_ibis_data(
         last_match=last,
         last_value=result_line(last),
         last_outcome=outcome(last, team_id),
-        next_attributes=match_attributes(nxt, team_id=team_id),
-        live_attributes=match_attributes(
-            live, details.get(live.match_id) if live else None, team_id
+        next_attributes=match_attributes(
+            nxt, team_id=team_id, play=links.get(nxt.match_id) if nxt else None
         ),
-        last_attributes=_last_attributes(last, team_id),
+        live_attributes=match_attributes(
+            live,
+            details.get(live.match_id) if live else None,
+            team_id,
+            links.get(live.match_id) if live else None,
+        ),
+        last_attributes=_last_attributes(
+            last, team_id, links.get(last.match_id) if last else None
+        ),
         calendar_attributes=calendar_attributes(live, nxt, len(upcoming)),
         next_picture=picture(nxt, team_id),
         live_picture=picture(live, team_id),
@@ -633,13 +655,21 @@ def build_ibis_data(
         player_pictures={pid: p.image_url for pid, p in players.items() if p.image_url},
         player_attributes={pid: player_attributes(p) for pid, p in players.items()},
         team_logo=team_logo(matches, team_id),
+        play_value=play_replays[0].title if play_replays else None,
+        play_attributes=play_attributes(play_replays),
         squad_count=len(team_info.players) if team_info else None,
         squad_attributes=squad_attributes(team_info) if team_info else {},
     )
 
 
-def _last_attributes(last: Match | None, team_id: int | None) -> dict[str, AttrValue]:
-    attrs = match_attributes(last, team_id=team_id)
+def _last_attributes(
+    last: Match | None, team_id: int | None, play: PlayGame | None = None
+) -> dict[str, AttrValue]:
+    attrs = match_attributes(last, team_id=team_id, play=play)
+    if last is not None:
+        attrs["result_published"] = (
+            last.home_score is not None and last.away_score is not None
+        )
     result = outcome(last, team_id)
     if result is not None:
         attrs["outcome"] = str(result)
@@ -941,3 +971,130 @@ def build_player_data(
         points_attributes=points_attributes,
         club_logo=current.club_logo if current else None,
     )
+
+
+# ---------------------------------------------------------- Innebandy Play
+
+PLAY_MATCH_TOLERANCE: Final = timedelta(minutes=15)
+
+
+def pick_play_channel(
+    results: Sequence[Mapping[str, Any]], team_name: str
+) -> str | None:
+    """Lagkanal på Innebandy Play för ett lag: samma namn, annars ensam träff."""
+    wanted = " ".join(team_name.lower().split())
+    exact = [
+        r
+        for r in results
+        if " ".join(str(r.get("name") or "").lower().split()) == wanted
+    ]
+    candidates = exact or list(results)
+    if len(candidates) != 1:
+        return None
+    slug = str(candidates[0].get("slug") or "").strip()
+    return slug or None
+
+
+def parse_play_channel(text: str) -> str:
+    """Kanalens namn ur en länk (play.innebandy.se/kanal/...) eller ett namn."""
+    text = text.strip().rstrip("/")
+    if "://" in text:
+        text = text.split("://", 1)[1]
+    parts = [p for p in text.split("/") if p]
+    if parts and "." in parts[0]:
+        parts = parts[1:]
+    return parts[0].lower() if parts else ""
+
+
+def link_play_games(
+    matches: Iterable[Match], games: Iterable[PlayGame]
+) -> dict[int, PlayGame]:
+    """Koppla Play-matcher till förbundets matcher via starttiden.
+
+    Lagkanalen innehåller bara lagets matcher, så samma starttid (inom
+    PLAY_MATCH_TOLERANCE) räcker.
+    """
+    timed = [(g.start, g) for g in games if g.start is not None]
+    links: dict[int, PlayGame] = {}
+    for match in matches:
+        if match.dt is None:
+            continue
+        start = match.dt
+        near = [
+            (abs(t - start), g)
+            for t, g in timed
+            if abs(t - start) <= PLAY_MATCH_TOLERANCE
+        ]
+        if near:
+            links[match.match_id] = min(near, key=lambda pair: pair[0])[1]
+    return links
+
+
+def play_events(
+    previous_games: Iterable[PlayGame],
+    games: Iterable[PlayGame],
+    previous_replays: Iterable[PlayGame] | None,
+    replays: Iterable[PlayGame],
+    links: Mapping[int, PlayGame],
+    matches: Iterable[Match],
+) -> list[IbisEvent]:
+    """Händelser när en sändning startar och när en ny höjdpunkt finns.
+
+    previous_replays None betyder att repriserna inte hämtats tidigare;
+    då skickas inga höjdpunkter (annars blir det en notis per gammal video).
+    """
+    match_for = {g.ident: mid for mid, g in links.items()}
+    by_id = {m.match_id: m for m in matches}
+    titles = {mid: m.title for mid, m in by_id.items()}
+    was_live = {g.ident for g in previous_games if g.is_live}
+    events: list[IbisEvent] = []
+    for game in games:
+        if game.is_live and game.ident not in was_live:
+            match_id = match_for.get(game.ident, 0)
+            events.append(
+                IbisEvent(
+                    type=EventType.BROADCAST_STARTED,
+                    match=titles.get(match_id, game.title),
+                    match_id=match_id,
+                    score=by_id[match_id].score_str if match_id in by_id else None,
+                    url=game.url,
+                )
+            )
+    if previous_replays is not None:
+        seen = {g.highlight_url for g in previous_replays if g.highlight_url}
+        for game in replays:
+            if game.highlight_url and game.highlight_url not in seen:
+                match_id = match_for.get(game.ident, 0)
+                events.append(
+                    IbisEvent(
+                        type=EventType.HIGHLIGHT,
+                        match=titles.get(match_id, game.title),
+                        match_id=match_id,
+                        score=by_id[match_id].score_str if match_id in by_id else None,
+                        url=game.highlight_url,
+                    )
+                )
+    return events
+
+
+def play_attributes(replays: Sequence[PlayGame]) -> dict[str, AttrValue]:
+    """Attribut för sensorn Innebandy Play: senaste repris och en lista."""
+    if not replays:
+        return {}
+    latest = replays[0]
+    rows: list[AttrRow] = [
+        {
+            "title": g.title,
+            "url": g.url,
+            "highlight_url": g.highlight_url,
+            "start_time": g.start.isoformat() if g.start else None,
+        }
+        for g in replays[:10]
+    ]
+    return {
+        "url": latest.url,
+        "highlight_url": latest.highlight_url,
+        "start_time": latest.start.isoformat() if latest.start else None,
+        "duration": latest.duration,
+        "replays": rows,
+    }

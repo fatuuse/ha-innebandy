@@ -300,6 +300,9 @@ class IbisData:
     player_pictures: dict[int, str] = field(default_factory=dict)
     player_attributes: dict[int, dict[str, AttrValue]] = field(default_factory=dict)
     team_logo: str | None = None
+    # Innebandy Play: senaste repris/höjdpunkt för sensorn.
+    play_value: str | None = None
+    play_attributes: dict[str, AttrValue] = field(default_factory=dict)
     squad_count: int | None = None
     squad_attributes: dict[str, AttrValue] = field(default_factory=dict)
 
@@ -376,3 +379,18 @@ class PlayerData:
     club_attributes: dict[str, AttrValue] = field(default_factory=dict)
     points_attributes: dict[str, AttrValue] = field(default_factory=dict)
     club_logo: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlayGame:
+    """En match på Innebandy Play (Solidsport): sändning, repris, höjdpunkter."""
+
+    ident: str
+    title: str
+    start: datetime | None
+    url: str
+    is_live: bool = False
+    has_livestream: bool = False
+    is_replay: bool = False
+    highlight_url: str | None = None
+    duration: int | None = None

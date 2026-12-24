@@ -8,6 +8,7 @@ from custom_components.innebandy.parsing import (
     parse_match,
     parse_match_detail,
     parse_matches,
+    parse_play_games,
     parse_player,
     parse_player_career,
     parse_player_stats,
@@ -464,3 +465,43 @@ def test_parse_matches_hoppar_over_trasiga_poster(caplog):
     with caplog.at_level("WARNING"):
         assert parse_matches([{"Foo": 1}, 3]) == []
     assert any("Inga av 2 matcher" in r.message for r in caplog.records)
+
+
+def _play_item(ident: str, **kw: object) -> dict[str, object]:
+    item: dict[str, object] = {
+        "type": "game",
+        "ident": ident,
+        "title": "Testlag A - Testlag B",
+        "start_at": 1797763200,
+        "is_live_and_started": False,
+        "has_livestream": True,
+        "is_replay": False,
+        "highlight_slug": None,
+        "duration": None,
+        "display_company": {"subdomain": "testlag-a"},
+    }
+    item.update(kw)
+    return item
+
+
+def test_parse_play_games():
+    games = parse_play_games(
+        [
+            _play_item("abc123", highlight_slug="testlag-a-testlag-b-1", duration=3711),
+            _play_item("live1", is_live_and_started=True),
+            {"type": "video", "ident": "x"},
+            _play_item("", title="utan ident"),
+            "skräp",
+        ]
+    )
+    assert [g.ident for g in games] == ["abc123", "live1"]
+    first = games[0]
+    assert first.url == "https://play.innebandy.se/testlag-a/games/g/abc123"
+    assert (
+        first.highlight_url
+        == "https://play.innebandy.se/testlag-a/watch/testlag-a-testlag-b-1"
+    )
+    assert first.start is not None and first.start.tzinfo is not None
+    assert first.duration == 3711
+    assert games[1].is_live and games[1].highlight_url is None
+    assert parse_play_games(None) == []

@@ -26,7 +26,9 @@ variables:
       'period_started': '▶️ Periodstart',
       'match_ended': '🏁 Slutsignal',
       'match_changed': '📅 Matchändring',
-    }[typ] }} – {{ d.name }}
+      'broadcast_started': '📺 Sändning startad',
+      'highlight': '🎬 Höjdpunkter',
+    }.get(typ, typ) }} – {{ d.name }}
   text: >-
     {% if typ in ['goal', 'assist'] %}
       {{ d.player }}{{ ', assist ' ~ d.assist if d.assist }} ({{ d.team }}) · {{ d.match }} {{ d.score }} · period {{ d.period }} {{ d.time }}
@@ -38,6 +40,8 @@ variables:
       {% elif d.change == 'venue' %}ny hall {{ d.new }}
       {% elif d.change == 'cancelled' %}inställd
       {% else %}uppskjuten{% endif %}
+    {% elif typ in ['broadcast_started', 'highlight'] %}
+      {{ d.match }} på Innebandy Play
     {% else %}
       {{ d.match }}{{ ' ' ~ d.score if d.score }}
       {{- ' · period ' ~ d.period if d.period and typ in ['period_ended', 'period_started'] }}
@@ -46,7 +50,8 @@ conditions:
   # Ta bort typer du inte vill ha notis om.
   - condition: template
     value_template: >-
-      {{ typ in ['match_started', 'goal', 'penalty', 'match_ended', 'match_changed'] }}
+      {{ typ in ['match_started', 'goal', 'penalty', 'match_ended', 'match_changed',
+                 'broadcast_started', 'highlight'] }}
 actions:
   - action: notify.mobile_app_min_telefon
     data:
@@ -56,4 +61,4 @@ actions:
         tag: "innebandy-{{ d.match_id }}"
         # Knapp till matchsidan på stats.innebandy.se (när länken finns).
         actions: >-
-          {{ [{'action': 'URI', 'title': 'Öppna match', 'uri': d.url}] if d.url else [] }}
+          {{ [{'action': 'URI', 'title': 'Titta' if typ in ['broadcast_started', 'highlight'] else 'Öppna match', 'uri': d.url}] if d.url else [] }}

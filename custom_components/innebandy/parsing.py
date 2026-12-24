@@ -11,7 +11,7 @@ from functools import cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from .const import CURRENT_SEASON_ID, MatchStatus
+from .const import CURRENT_SEASON_ID, PLAY_BASE, MatchStatus
 from .models import (
     CareerRow,
     GoalEvent,
@@ -21,6 +21,7 @@ from .models import (
     PlayerLicense,
     PlayerProfile,
     PlayerStats,
+    PlayGame,
     SquadPlayer,
     Standings,
     StandingsRow,
@@ -451,3 +452,47 @@ def parse_player_career(raw: Any) -> tuple[CareerRow, ...]:
     ]
     rows.sort(key=lambda r: (-r.season_id, r.competition))
     return tuple(rows)
+
+
+def parse_play_games(raw: Any) -> list[PlayGame]:
+    """Matcher från Innebandy Plays samlingar (games, videos_and_replays).
+
+    Länkarna följer play.innebandy.se: /{kanal}/games/g/{ident} för matchen
+    och /{kanal}/watch/{slug} för höjdpunkter.
+    """
+    if not isinstance(raw, list):
+        return []
+    games: list[PlayGame] = []
+    for item in raw:
+        if not isinstance(item, dict) or item.get("type") != "game":
+            continue
+        ident = str(item.get("ident") or "").strip()
+        company = item.get("display_company")
+        channel = (
+            str(company.get("subdomain") or "") if isinstance(company, dict) else ""
+        )
+        if not ident or not channel:
+            continue
+        start = item.get("start_at")
+        highlight = str(item.get("highlight_slug") or "").strip()
+        duration = item.get("duration")
+        games.append(
+            PlayGame(
+                ident=ident,
+                title=str(item.get("title") or "").strip(),
+                start=(
+                    datetime.fromtimestamp(start, UTC)
+                    if isinstance(start, int | float) and start > 0
+                    else None
+                ),
+                url=f"{PLAY_BASE}/{channel}/games/g/{ident}",
+                is_live=bool(item.get("is_live_and_started")),
+                has_livestream=bool(item.get("has_livestream")),
+                is_replay=bool(item.get("is_replay")),
+                highlight_url=(
+                    f"{PLAY_BASE}/{channel}/watch/{highlight}" if highlight else None
+                ),
+                duration=duration if isinstance(duration, int) else None,
+            )
+        )
+    return games

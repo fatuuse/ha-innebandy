@@ -285,3 +285,39 @@ async def test_flodet_stanger_sin_session(
 
     hass.config_entries.flow.async_abort(flow_id)
     assert flow._session is None
+
+
+async def test_options_innebandy_play_hittar_kanalen(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="team_111111",
+        data={
+            CONF_TYPE: "team",
+            CONF_OBJECT_ID: 111111,
+            CONF_OBJECT_NAME: "Testlag A P2014B",
+        },
+    )
+    entry.add_to_hass(hass)
+    base = {CONF_SEASON_ID: 0, CONF_LIVE_INTERVAL: "120", CONF_EVENTS: True}
+
+    # Ingen träff: felmeddelande vid kanalfältet.
+    mock_api["play_search_channels"].return_value = []
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], base | {"play": True}
+    )
+    assert result["errors"] == {"play_channel": "play_channel_not_found"}
+
+    # Kanalen hittas på lagets namn.
+    mock_api["play_search_channels"].return_value = [
+        {"name": "Testlag A P2014B", "slug": "testlag-a-p2014b"}
+    ]
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], base | {"play": True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["play"] is True
+    assert entry.options["play_channel"] == "testlag-a-p2014b"
+    mock_api["play_search_channels"].assert_awaited_with("Testlag A P2014B")
