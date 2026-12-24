@@ -46,19 +46,23 @@
     "step": {
       "init": {
         "title": "Options",
-        "description": "Season ID to fetch matches for (0 = automatic). Teams only: update interval around and during matches (longer means fewer requests but later notifications), match events (require extra requests during matches) and players to follow – names, player IDs or links to the player's page, separated by commas. Sensors show the player's statistics for this team. Venues are fetched once a day.",
+        "description": "Season ID to fetch matches for (0 = automatic). Teams only: update interval around and during matches (longer means fewer requests but later notifications), match events (require extra requests during matches), players to follow – names, player IDs or links to the player's page, separated by commas; sensors show the player's statistics for this team – and Innebandy Play: broadcasts and highlights from play.innebandy.se (extra requests around matches and once a day). The team's channel is found automatically; enter its name or link if the search does not find it. Venues are fetched once a day.",
         "data": {
           "season_id": "Season ID",
           "players": "Players to follow (team only)",
           "live_interval": "Update interval during matches",
-          "events": "Send match events (goals, assists, penalties)"
+          "events": "Send match events (goals, assists, penalties)",
+          "play": "Check Innebandy Play (broadcasts and highlights)",
+          "play_channel": "Innebandy Play channel (optional)"
         }
       }
     },
     "error": {
       "player_not_found": "No player found for \"{player}\". Check the spelling or enter the player ID.",
       "player_ambiguous": "Several players are named \"{player}\". Enter the player ID instead.",
-      "cannot_connect": "Could not connect to the Innebandy API. Check your network and try again."
+      "cannot_connect": "Could not connect to the Innebandy API. Check your network and try again.",
+      "play_channel_not_found": "The team's channel on Innebandy Play was not found. Enter the channel name or a link to it.",
+      "play_cannot_connect": "Could not reach Innebandy Play. Try again later."
     },
     "abort": {
       "no_options": "Players have no options."
@@ -166,6 +170,9 @@
       },
       "player_season_points": {
         "name": "Points this season"
+      },
+      "play": {
+        "name": "Innebandy Play"
       }
     },
     "event": {
@@ -181,10 +188,17 @@
               "period_ended": "Period ended",
               "period_started": "Period started",
               "match_ended": "Match ended",
-              "match_changed": "Match changed"
+              "match_changed": "Match changed",
+              "broadcast_started": "Broadcast started",
+              "highlight": "Highlight"
             }
           }
         }
+      }
+    },
+    "button": {
+      "refresh": {
+        "name": "Refresh"
       }
     }
   },

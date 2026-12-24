@@ -69,6 +69,12 @@ SENSORS: Final[tuple[IbisSensorEntityDescription, ...]] = (
         value_fn=lambda d: d.squad_count,
         attributes_fn=lambda d: d.squad_attributes,
         picture_fn=lambda d: d.team_logo,
+    ),
+    IbisSensorEntityDescription(
+        key="play",
+        translation_key="play",
+        value_fn=lambda d: d.play_value,
+        attributes_fn=lambda d: d.play_attributes,
         team_only=True,
     ),
     IbisSensorEntityDescription(
@@ -102,7 +108,8 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         IbisSensor(coordinator, desc)
         for desc in SENSORS
-        if is_team or not desc.team_only
+        if (is_team or not desc.team_only)
+        and (desc.key != "play" or coordinator.play_channel)
     ]
     entities += [
         IbisPlayerSensor(coordinator, pid, _player_name(coordinator.data, pid))
@@ -140,7 +147,7 @@ class IbisSensor(IbisEntity, SensorEntity):
 
     entity_description: IbisSensorEntityDescription
     # Trupplistor ändras sällan och kan vara stora: sparas inte i historiken.
-    _unrecorded_attributes = frozenset({"players", "leaders"})
+    _unrecorded_attributes = frozenset({"players", "leaders", "replays"})
 
     def __init__(
         self, coordinator: IbisCoordinator, description: IbisSensorEntityDescription

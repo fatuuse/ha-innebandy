@@ -25,6 +25,7 @@ from custom_components.innebandy.models import (
     TeamInfo,
     TeamLeader,
 )
+from custom_components.innebandy.play import PlayClient
 
 pytest_plugins = "pytest_homeassistant_custom_component"
 
@@ -150,5 +151,15 @@ def mock_api() -> Generator[dict[str, AsyncMock]]:
             )
         ),
     }
-    with patch.multiple(IbisApiClient, **mocks):
-        yield mocks
+    play_mocks = {
+        "search_channels": AsyncMock(
+            return_value=[{"name": "Testlag A P2014B", "slug": "testlag-a-p2014b"}]
+        ),
+        "games": AsyncMock(return_value=[]),
+        "replays": AsyncMock(return_value=[]),
+    }
+    with (
+        patch.multiple(IbisApiClient, **mocks),
+        patch.multiple(PlayClient, **play_mocks),
+    ):
+        yield mocks | {f"play_{k}": v for k, v in play_mocks.items()}

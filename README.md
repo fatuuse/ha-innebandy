@@ -63,6 +63,22 @@ I ungdomsserier förs ofta inga mål eller assist; då är poängsensorn för
 säsongen okänd. Ålder och födelseår hämtas inte till Home Assistant.
 Uppdateras en gång per dygn (två anrop).
 
+**Innebandy Play** (valfritt, lag): kryssa i *Kontrollera Innebandy Play* i
+lagets alternativ. Lagets kanal på play.innebandy.se hittas på lagets namn
+(eller ange kanalens namn eller länk). Då tillkommer:
+- sensorn *Innebandy Play* med senaste repris, länk till höjdpunkter och en
+  lista med de senaste repriserna,
+- attributen `play_url`, `livestream` och `highlight_url` på matchsensorerna,
+- eventtyperna `broadcast_started` (sändningen har startat, `url` till
+  sändningen) och `highlight` (nya höjdpunkter, `url` till videon).
+
+Play kontrolleras en gång per dygn, efter varje match och var 5:e minut kring
+och under match. Fel mot Play påverkar aldrig resten av integrationen.
+
+**Knappen Uppdatera** (under Kontroller på enheten) hämtar lagets, hallens
+eller spelarens data direkt, inklusive tabell och trupp. Samma sak som
+tjänsten `innebandy.refresh` med `include_standings`.
+
 **Event**
 - Alla event innehåller `entry_id`, `name` (lagets/hallens namn),
   `object_type` och `url` (länk till matchsidan på stats.innebandy.se), så en

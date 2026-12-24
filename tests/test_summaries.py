@@ -653,7 +653,10 @@ def test_result_line_med_lagnamn():
         away_team="Testlag B",
     )
     assert summaries.result_line(match) == "Testlag A 4 – 2 Testlag B"
-    assert summaries.result_line(_match()) is None
+    # Inget publicerat resultat (vanligt i ungdomsserier): matchen visas.
+    no_score = _match()
+    assert summaries.result_line(no_score) == no_score.title
+    assert summaries.result_line(None) is None
     data = summaries.build_ibis_data([match], NOW)
     assert data.last_value == "Testlag A 4 – 2 Testlag B"
 
@@ -857,3 +860,93 @@ def test_standings_due():
     # 1 aldrig tom, 2 nyligen tom (hoppas över), 3 tom för en vecka sedan.
     assert summaries.standings_due([1, 2, 3], empty, 1000.0, week) == [1, 3]
     assert summaries.standings_due([], empty, 1000.0, week) == []
+
+
+def _play(ident: str, start: datetime, **kw: Any):
+    from custom_components.innebandy.models import PlayGame
+
+    return PlayGame(
+        ident=ident,
+        title=f"Spel {ident}",
+        start=start,
+        url=f"https://play.innebandy.se/testlag-a/games/g/{ident}",
+        **kw,
+    )
+
+
+def test_pick_och_parse_play_channel():
+    results = [
+        {"name": "Testlag A P2014 A", "slug": "testlag-a-p2014-a"},
+        {"name": "Testlag A P2014 B ", "slug": "testlag-a-p2014-b"},
+    ]
+    assert (
+        summaries.pick_play_channel(results, "Testlag A  P2014 B")
+        == "testlag-a-p2014-b"
+    )
+    assert summaries.pick_play_channel(results, "Annat lag") is None
+    assert summaries.pick_play_channel(results[:1], "Annat lag") == "testlag-a-p2014-a"
+    assert (
+        summaries.parse_play_channel("https://play.innebandy.se/testlag-a/games/g/x")
+        == "testlag-a"
+    )
+    assert summaries.parse_play_channel("play.innebandy.se/Testlag-A") == "testlag-a"
+    assert summaries.parse_play_channel(" testlag-a ") == "testlag-a"
+    assert summaries.parse_play_channel("") == ""
+
+
+def test_link_play_games_via_starttid():
+    match = _match(match_id=10)
+    near = _play("a", match.dt + timedelta(minutes=5))
+    far = _play("b", match.dt + timedelta(hours=2))
+    assert summaries.link_play_games([match], [far, near]) == {10: near}
+    assert summaries.link_play_games([match], [far]) == {}
+
+
+def test_play_events_sandning_och_hojdpunkt():
+    match = _match(match_id=10)
+    before = _play("a", match.dt)
+    live = replace(before, is_live=True)
+    links = {10: live}
+    # Sändningen startar: en händelse med länk till matchen på Play.
+    events = summaries.play_events([before], [live], [], [], links, [match])
+    assert [(e.type, e.match_id, e.url) for e in events] == [
+        (EventType.BROADCAST_STARTED, 10, live.url)
+    ]
+    # Redan live: ingen ny händelse.
+    assert summaries.play_events([live], [live], [], [], links, [match]) == []
+    # Ny höjdpunkt efter matchen.
+    replay = replace(
+        before, is_replay=True, highlight_url="https://play.innebandy.se/x/watch/h"
+    )
+    events = summaries.play_events([], [], [], [replay], {10: replay}, [match])
+    assert [(e.type, e.url) for e in events] == [
+        (EventType.HIGHLIGHT, replay.highlight_url)
+    ]
+    # Första hämtningen (previous_replays None): inga gamla höjdpunkter.
+    assert summaries.play_events([], [], None, [replay], {}, [match]) == []
+
+
+def test_play_attributes_och_matchattribut():
+    replay = _play(
+        "a", NOW, is_replay=True, highlight_url="https://play.innebandy.se/x/watch/h"
+    )
+    attrs = summaries.play_attributes([replay])
+    assert attrs["url"] == replay.url
+    assert attrs["highlight_url"] == replay.highlight_url
+    assert len(attrs["replays"]) == 1
+    assert summaries.play_attributes([]) == {}
+    match_attrs = summaries.match_attributes(_match(), play=replay)
+    assert match_attrs["play_url"] == replay.url
+    assert match_attrs["highlight_url"] == replay.highlight_url
+
+
+def test_senaste_resultat_utan_publicerat_resultat():
+    from datetime import timedelta as _td
+
+    played = replace(
+        _match(match_id=5, status=MatchStatus.FINISHED), dt=NOW - _td(days=2)
+    )
+    attrs = summaries._last_attributes(played, None)
+    assert attrs["result_published"] is False
+    scored = replace(played, home_score=3, away_score=1)
+    assert summaries._last_attributes(scored, None)["result_published"] is True

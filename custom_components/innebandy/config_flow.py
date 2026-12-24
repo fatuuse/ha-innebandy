@@ -38,6 +38,8 @@ from .const import (
     CONF_LIVE_INTERVAL,
     CONF_OBJECT_ID,
     CONF_OBJECT_NAME,
+    CONF_PLAY,
+    CONF_PLAY_CHANNEL,
     CONF_PLAYERS,
     CONF_SEASON_ID,
     CONF_TYPE,
@@ -49,10 +51,13 @@ from .const import (
     STATS_BASE,
     ObjectType,
 )
-from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError
+from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError, IbisError
+from .play import PlayClient
 from .summaries import (
+    parse_play_channel,
     parse_player_entries,
     parse_player_ref,
+    pick_play_channel,
     pick_team_player,
     search_label,
 )
@@ -371,6 +376,13 @@ class InnebandyOptionsFlow(OptionsFlow):
                         placeholders["player"] = name
                         break
                 data[CONF_PLAYERS] = sorted(set(ids))
+                data[CONF_PLAY] = bool(user_input.get(CONF_PLAY, False))
+                channel = parse_play_channel(str(user_input.get(CONF_PLAY_CHANNEL, "")))
+                if data[CONF_PLAY] and not channel and not errors:
+                    channel, error = await self._find_play_channel()
+                    if error is not None:
+                        errors[CONF_PLAY_CHANNEL] = error
+                data[CONF_PLAY_CHANNEL] = channel
             if not errors:
                 return self.async_create_entry(data=data)
 
@@ -399,12 +411,39 @@ class InnebandyOptionsFlow(OptionsFlow):
                 )
             ] = BooleanSelector()
             schema[vol.Optional(CONF_PLAYERS, default=players_text)] = str
+            schema[
+                vol.Required(CONF_PLAY, default=bool(options.get(CONF_PLAY, False)))
+            ] = BooleanSelector()
+            schema[
+                vol.Optional(
+                    CONF_PLAY_CHANNEL, default=str(options.get(CONF_PLAY_CHANNEL, ""))
+                )
+            ] = str
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(schema),
             errors=errors,
             description_placeholders=placeholders,
         )
+
+    async def _find_play_channel(self) -> tuple[str, str | None]:
+        """Lagets kanal på Innebandy Play, sökt på lagets namn."""
+        name = str(self.config_entry.data.get(CONF_OBJECT_NAME, "")).strip()
+        self._api()  # skapar sessionen
+        if self._session is None:
+            return "", "play_cannot_connect"
+        try:
+            results = await PlayClient(self._session).search_channels(name)
+        except IbisError as err:
+            _LOGGER.debug(
+                "Sökning på Innebandy Play misslyckades: %s", type(err).__name__
+            )
+            return "", "play_cannot_connect"
+        channel = pick_play_channel(results, name)
+        if channel is None:
+            _LOGGER.debug("Innebandy Play: %d kanaler, ingen entydig", len(results))
+            return "", "play_channel_not_found"
+        return channel, None
 
     async def _resolve_player(self, name: str, ids: list[int]) -> str | None:
         """Slå upp ett spelarnamn och lägg till ID:t. Felnyckel vid problem."""

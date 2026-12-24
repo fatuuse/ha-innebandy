@@ -37,6 +37,15 @@ DETAIL_EVERY: Final = 3
 
 CONF_LIVE_INTERVAL: Final = "live_interval"
 CONF_EVENTS: Final = "events"
+CONF_PLAY: Final = "play"
+CONF_PLAY_CHANNEL: Final = "play_channel"
+
+# Innebandy Play (Solidsport). Publikt API utan inloggning.
+PLAY_API: Final = "https://solidsport.com/api/play_v1"
+PLAY_BASE: Final = "https://play.innebandy.se"
+PLAY_ROOT_CHANNEL: Final = "innebandyplay"
+# Kring och under match kontrolleras sändningar högst så här ofta.
+PLAY_LIVE_INTERVAL: Final = 5 * 60
 LIVE_INTERVAL_OPTIONS: Final = (30, 60, 120)
 
 CONF_TYPE: Final = "type"
@@ -46,8 +55,8 @@ CONF_SEASON_ID: Final = "season_id"
 
 # Plattformsnamn. Hålls som vanlig sträng (inte homeassistant.const.Platform)
 # eftersom denna modul importeras av de HA-fria testbara modulerna.
-PLATFORMS: Final[list[str]] = ["calendar", "event", "sensor"]
-PLAYER_PLATFORMS: Final[list[str]] = ["sensor"]
+PLATFORMS: Final[list[str]] = ["button", "calendar", "event", "sensor"]
+PLAYER_PLATFORMS: Final[list[str]] = ["button", "sensor"]
 
 
 class ObjectType(StrEnum):
@@ -154,6 +163,8 @@ class EventType(StrEnum):
     PERIOD_ENDED = "period_ended"
     PERIOD_STARTED = "period_started"
     MATCH_ENDED = "match_ended"
+    BROADCAST_STARTED = "broadcast_started"
+    HIGHLIGHT = "highlight"
 
 
 class ChangeType(StrEnum):

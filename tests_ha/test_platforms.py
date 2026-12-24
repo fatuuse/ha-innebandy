@@ -278,7 +278,7 @@ async def test_spelare_ger_bara_sensorer(
     assert entry.state is ConfigEntryState.LOADED
 
     states = hass.states.async_all()
-    assert {s.domain for s in states} == {"sensor"}
+    assert {s.domain for s in states} == {"button", "sensor"}
     points = hass.states.get("sensor.spelare_test_points")
     assert points is not None
     assert points.state == "8"
@@ -332,3 +332,69 @@ async def test_ny_sasong_tas_upp_utan_omstart(
     assert device.configuration_url is not None
     assert "/sasong/45/" in device.configuration_url
     assert registry.async_get(old.entity_id) is None
+
+
+async def test_innebandy_play_sensor_och_lankar(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    from custom_components.innebandy.models import PlayGame
+
+    start = (dt_util.utcnow() + timedelta(days=2)).replace(microsecond=0)
+    mock_api["get_competition_matches"].return_value = [make_match(dt=start)]
+    mock_api["get_team_matches"].return_value = [make_match(dt=start)]
+    game = PlayGame(
+        ident="abc123",
+        title="Testlag A - Testlag B",
+        start=start,
+        url="https://play.innebandy.se/testlag-a-p2014b/games/g/abc123",
+        has_livestream=True,
+    )
+    replay = PlayGame(
+        ident="old1",
+        title="Testlag A - Testlag C",
+        start=start - timedelta(days=7),
+        url="https://play.innebandy.se/testlag-a-p2014b/games/g/old1",
+        is_replay=True,
+        highlight_url="https://play.innebandy.se/testlag-a-p2014b/watch/h1",
+    )
+    mock_api["play_games"].return_value = [game]
+    mock_api["play_replays"].return_value = [replay]
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="team_111111",
+        title="Testlag A P2014B",
+        data={
+            CONF_TYPE: "team",
+            CONF_OBJECT_ID: 111111,
+            CONF_OBJECT_NAME: "Testlag A P2014B",
+        },
+        options={"play": True, "play_channel": "testlag-a-p2014b"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    play = hass.states.get("sensor.testlag_a_p2014b_innebandy_play")
+    assert play is not None
+    assert play.state == "Testlag A - Testlag C"
+    assert play.attributes["highlight_url"] == replay.highlight_url
+    mock_api["play_games"].assert_awaited_with("testlag-a-p2014b")
+
+
+async def test_knappen_uppdatera(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    entry = _team_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    calls = mock_api["get_standings"].await_count
+    await hass.services.async_call(
+        "button",
+        "press",
+        {"entity_id": "button.testlag_a_p2014b_refresh"},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    # Knappen hämtar även tabellen, utan att vänta på nästa schemalagda tillfälle.
+    assert mock_api["get_standings"].await_count > calls
