@@ -662,3 +662,89 @@ def test_token_expiry_fran_exp_claim():
         token_expiry(_jwt({"exp": (now + timedelta(days=2)).timestamp()}), now)
         == default
     )
+
+
+def test_request_401_utan_signature_refresh_text_fornyar_anda():
+    session = FakeSession(
+        {
+            **route(
+                "/public/venues/222222",
+                (401, '{"Error":"token_expired"}'),
+                (200, {"Name": "Hallen"}),
+            ),
+            **route("/auth/startkit", (200, {"accessToken": "ny-token"})),
+            **route("/auth/handshake", (200, {"ss": "ss-key2", "st": 0, "vf": False})),
+        }
+    )
+    client = make_client(session)
+
+    assert asyncio.run(client.validate_venue(222222)) == "Hallen"
+    assert client.stats.signature_refreshes == 1
+
+
+def test_request_401_igen_efter_fornyelse_ger_upp():
+    session = FakeSession(
+        {
+            **route("/public/venues/222222", (401, "nej")),
+            **route("/auth/startkit", (200, {"accessToken": "ny-token"})),
+            **route("/auth/handshake", (200, {"ss": "ss-key2", "st": 0, "vf": False})),
+        }
+    )
+    client = make_client(session)
+
+    with pytest.raises(IbisApiError) as exc:
+        asyncio.run(client.validate_venue(222222))
+    assert exc.value.status == 401
+    assert client.stats.signature_refreshes == 1
+
+
+def test_fornyelse_tar_inte_ett_omforsok(monkeypatch):
+    monkeypatch.setattr(api_module, "TRANSIENT_BACKOFF", 0)
+    session = FakeSession(
+        {
+            **route(
+                "/public/venues/222222",
+                (401, '{"Error":"signature_refresh"}'),
+                *[(503, "")] * api_module.TRANSIENT_RETRIES,
+                (200, {"Name": "Hallen"}),
+            ),
+            **route("/auth/startkit", (200, {"accessToken": "ny-token"})),
+            **route("/auth/handshake", (200, {"ss": "ss-key2", "st": 0, "vf": False})),
+        }
+    )
+    client = make_client(session)
+
+    assert asyncio.run(client.validate_venue(222222)) == "Hallen"
+    assert client.stats.retries == api_module.TRANSIENT_RETRIES
+
+
+def test_404_cachas_inte():
+    session = FakeSession(
+        route("/public/venues/222222", (404, ""), (200, {"Name": "Hallen"}))
+    )
+    client = make_client(session)
+
+    assert asyncio.run(client.validate_venue(222222)) is None
+    assert asyncio.run(client.validate_venue(222222)) == "Hallen"
+    assert len(session.calls) == 2
+
+
+def test_handshake_fel_raknas_och_nollstalls():
+    session = FakeSession(
+        {
+            **route("/auth/startkit", (200, {"accessToken": "ny-token"})),
+            **route(
+                "/auth/handshake",
+                (503, "nere"),
+                (503, "nere"),
+                (200, {"ss": "ss-key", "st": 0, "vf": False}),
+            ),
+        }
+    )
+    auth = IbisAuth(session)
+
+    asyncio.run(auth.refresh())
+    asyncio.run(auth.refresh())
+    assert auth.handshake_failures == 2
+    asyncio.run(auth.refresh())
+    assert auth.handshake_failures == 0

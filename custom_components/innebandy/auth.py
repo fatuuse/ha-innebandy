@@ -23,6 +23,9 @@ except ImportError:  # signing.py får utelämnas när koden delas
 
 _LOGGER = logging.getLogger(__name__)
 
+# Antal misslyckade handshakes i följd innan användaren får ett ärende i Reparationer.
+HANDSHAKE_FAILURE_THRESHOLD: Final = 3
+
 
 # Används om tokenet inte har ett läsbart exp-claim (observerad livslängd).
 DEFAULT_TOKEN_LIFETIME: Final = timedelta(minutes=28)
@@ -56,6 +59,8 @@ class IbisAuth:
         self._expires_at: datetime | None = None
         self._session_secret: str | None = None
         self._clock_offset_ms: int = 0
+        # Misslyckade handshakes i följd; 0 efter en lyckad.
+        self.handshake_failures: int = 0
         # Klienten delas mellan config entries: bara en förnyelse åt gången.
         self._lock = asyncio.Lock()
 
@@ -138,12 +143,15 @@ class IbisAuth:
                 if not resp.ok:
                     body = await resp.text()
                     _LOGGER.debug("handshake HTTP %d: %s", resp.status, body[:200])
+                    self._handshake_failed(f"HTTP {resp.status}")
                     return
-                data = await resp.json()
-        except (aiohttp.ClientError, TimeoutError) as err:
-            _LOGGER.debug("handshake misslyckades (ignoreras): %s", err)
+                data = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            _LOGGER.debug("handshake misslyckades: %s", type(err).__name__)
+            self._handshake_failed(type(err).__name__)
             return
 
+        self.handshake_failures = 0
         if _signing is not None:
             self._session_secret, self._clock_offset_ms, verified = (
                 _signing.extract_session(data)
@@ -151,6 +159,17 @@ class IbisAuth:
             _LOGGER.debug("handshake OK (verifierad=%s)", verified)
         else:
             _LOGGER.debug("handshake OK (signering avstängd – signing.py saknas)")
+
+    def _handshake_failed(self, reason: str) -> None:
+        """Räkna ett misslyckat handshake; varna en gång vid gränsen."""
+        self.handshake_failures += 1
+        if self.handshake_failures == HANDSHAKE_FAILURE_THRESHOLD:
+            _LOGGER.warning(
+                "Handshake mot Innebandy-API:et har misslyckats %d gånger i "
+                "följd (%s); anropen kan inte signeras",
+                self.handshake_failures,
+                reason,
+            )
 
     def get_headers(self) -> dict[str, str]:
         if not self._token:

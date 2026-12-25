@@ -1,6 +1,5 @@
 """Tester för live/nästa-match-beräkning i summaries.py.
 
-from dataclasses import replace
 Ren logik, inga HA- eller nätverksberoenden – detta är den kod som
 tidigare låg i entity-properties och flyttades hit för att bli testbar.
 """
@@ -10,6 +9,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
+import pytest
 
 from custom_components.innebandy import summaries
 from custom_components.innebandy.const import (
@@ -950,3 +951,41 @@ def test_senaste_resultat_utan_publicerat_resultat():
     assert attrs["result_published"] is False
     scored = replace(played, home_score=3, away_score=1)
     assert summaries._last_attributes(scored, None)["result_published"] is True
+
+
+def test_season_replays_bara_denna_sasong():
+    match = _match(match_id=10)
+    current = _play("a", match.dt - timedelta(days=3), is_replay=True)
+    old = _play("b", match.dt - timedelta(days=250), is_replay=True)
+    assert summaries.season_replays([current, old], [match]) == [current]
+    # Utan matcher behålls allt.
+    assert summaries.season_replays([current, old], []) == [current, old]
+
+
+def test_with_class_codes_lagger_till_arskull():
+    match = _match(match_id=11, competition="Pantamera Pojkar 2013 A")
+    labelled = summaries.with_class_codes(match)
+    assert labelled.home_team == "Testlag A P2013"
+    assert labelled.away_team == "Testlag B P2013"
+    # Redan med årskull: oförändrat.
+    assert summaries.with_class_codes(labelled) is labelled
+    assert (
+        summaries.calendar_entry(labelled).summary
+        == "Testlag A P2013 – Testlag B P2013"
+    )
+
+
+def test_class_code():
+    assert (
+        summaries.class_code(_match(competition="Flickor 2010/2011 C")) == "F2010/2011"
+    )
+    assert summaries.class_code(_match(competition="Herrar Div 3")) == ""
+
+
+@pytest.mark.parametrize("before", [MatchStatus.UNKNOWN, MatchStatus.PLANNED])
+def test_status_events_slutsignal_nar_matchen_missats(before: MatchStatus) -> None:
+    old = _match(match_id=20, status=before)
+    new = replace(old, status=MatchStatus.FINISHED, home_score=4, away_score=2)
+    events = summaries.status_events([old], [new])
+    assert [e.type for e in events] == [EventType.MATCH_ENDED]
+    assert events[0].score == "4 – 2"

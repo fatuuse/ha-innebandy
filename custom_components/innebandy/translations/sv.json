@@ -92,6 +92,10 @@
     "signing_missing": {
       "title": "Signeringsmodul saknas",
       "description": "Filen signing.py saknas i custom_components/innebandy. Innebandy-API:et avvisar osignerade anrop, så ingen data kan hämtas. Lägg till filen och starta om Home Assistant."
+    },
+    "handshake_failed": {
+      "title": "Kan inte ansluta säkert till Innebandy-API:et",
+      "description": "Handskakningen med Innebandy-API:et har misslyckats {count} gånger i följd, så anropen kan inte signeras och API:et avvisar dem. Det är oftast ett tillfälligt fel hos api.innebandy.se. Om det fortsätter, kontrollera att Home Assistant når api.innebandy.se och att integrationen är uppdaterad. Ärendet försvinner av sig självt när handskakningen lyckas igen."
     }
   },
   "exceptions": {

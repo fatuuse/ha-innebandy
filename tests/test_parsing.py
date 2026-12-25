@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from custom_components.innebandy.const import MatchStatus
 from custom_components.innebandy.parsing import (
     parse_goal_events,
@@ -505,3 +507,26 @@ def test_parse_play_games():
     assert first.duration == 3711
     assert games[1].is_live and games[1].highlight_url is None
     assert parse_play_games(None) == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (4, 4),
+        (0, 0),
+        ("4", 4),
+        (" 12 ", 12),
+        (3.0, 3),
+        (None, None),
+        ("", None),
+        ("4-2", None),
+        (2.5, None),
+        (-1, None),
+        (True, None),
+        ([4], None),
+    ],
+)
+def test_parse_match_validerar_mal(raw: object, expected: int | None) -> None:
+    match = parse_match(dict(RAW_MATCH, GoalsHomeTeam=raw, GoalsAwayTeam=raw))
+    assert match.home_score == expected
+    assert match.away_score == expected

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.9] - 2026-12-25
+- `match_ended` skickas även när hela matchen missats (status okänd eller planerad → avslutad)
+- Mål valideras vid parsing: sträng ("4") eller heltal som float blir int, annat blir okänt i stället för krasch
+- Förnyelse vid 401 tar inte längre ett av omförsöken vid tillfälliga fel (502/503/504)
+- 401 förnyar token oavsett felets formulering i svaret (en gång per anrop)
+- 404 cachas inte, så ett nyss skapat lag eller en hall hittas direkt
+- Reparation när handshake mot API:et misslyckas tre gånger i följd
+
+## [0.3.8] - 2026-12-24
+- Release notes hämtas automatiskt från CHANGELOG när en release publiceras
+
+## [0.3.7] - 2026-12-24
+- Hallar visar årskull i lagnamnen, t.ex. "Testlag A P2013"
+- Innebandy Play-sensorn visar bara repriser från den här säsongen
+- Hallar har ingen truppsensor (befintlig tas bort); Innebandy Play-sensorn tas bort när kontrollen stängs av
+
 ## [0.3.6] - 2026-12-22
 - Innebandy Play (valfritt, lag): sensor med repriser och höjdpunkter, länkar på matchsensorerna och eventen `broadcast_started` och `highlight`
 - Knappen Uppdatera på varje lag, hall och spelare (hämtar allt direkt, även tabell och trupp)

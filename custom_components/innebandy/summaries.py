@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, Final
 
@@ -203,6 +204,44 @@ def class_label(match: Match) -> str:
     return ""
 
 
+_CODE_RE: Final = re.compile(
+    r"\b(Pojkar|Pojk|P|Flickor|Flick|F)\s*(\d{2,4}(?:/\d{2,4})?)\b",
+    re.IGNORECASE,
+)
+
+
+def class_code(match: Match) -> str:
+    """Kort årskull, t.ex. "P2013" ur "Pantamera Pojkar 2013 A".
+
+    Tom sträng om klassen saknar årskull (t.ex. seniorserier).
+    """
+    for text in (match.age_category, match.category, match.competition):
+        if found := _CODE_RE.search(text or ""):
+            gender = "P" if found.group(1)[0].lower() == "p" else "F"
+            return f"{gender}{found.group(2)}"
+    return ""
+
+
+def _with_code(name: str, code: str) -> str:
+    if not name or code.lower() in name.replace(" ", "").lower():
+        return name
+    return f"{name} {code}"
+
+
+def with_class_codes(match: Match) -> Match:
+    """Matchen med årskull i lagnamnen ("Testlag A" blir "Testlag A P2013").
+
+    Används för hallar, där flera årskullar från samma förening spelar.
+    """
+    if not (code := class_code(match)):
+        return match
+    home = _with_code(match.home_team, code)
+    away = _with_code(match.away_team, code)
+    if home == match.home_team and away == match.away_team:
+        return match
+    return replace(match, home_team=home, away_team=away)
+
+
 def team_label(name: str, short: str) -> str:
     """Lagnamn med den extra information kortnamnet ger (t.ex. årskull).
 
@@ -261,7 +300,8 @@ def calendar_entry(
     if match is None or match.dt is None:
         return None
     summary = calendar_title(match, team_id, team_name)
-    if cls := class_label(match):
+    code = class_code(match)
+    if (cls := class_label(match)) and not (code and code in summary):
         summary = f"{cls} · {summary}"
     if match.is_live:
         summary = f"🔴 {summary}"
@@ -764,6 +804,10 @@ _STATUS_EVENTS: Final[dict[tuple[MatchStatus, MatchStatus], EventType]] = {
     (MatchStatus.INTERMISSION, MatchStatus.IN_PROGRESS): EventType.PERIOD_STARTED,
     (MatchStatus.IN_PROGRESS, MatchStatus.FINISHED): EventType.MATCH_ENDED,
     (MatchStatus.INTERMISSION, MatchStatus.FINISHED): EventType.MATCH_ENDED,
+    # Hela matchen missad (API:et nere eller okänd status under matchen):
+    # slutsignalen skickas ändå när resultatet dyker upp.
+    (MatchStatus.UNKNOWN, MatchStatus.FINISHED): EventType.MATCH_ENDED,
+    (MatchStatus.PLANNED, MatchStatus.FINISHED): EventType.MATCH_ENDED,
 }
 
 
@@ -1098,3 +1142,21 @@ def play_attributes(replays: Sequence[PlayGame]) -> dict[str, AttrValue]:
         "duration": latest.duration,
         "replays": rows,
     }
+
+
+PLAY_SEASON_MARGIN: Final = timedelta(days=14)
+
+
+def season_replays(
+    replays: Sequence[PlayGame], matches: Iterable[Match]
+) -> list[PlayGame]:
+    """Bara repriser från den här säsongen.
+
+    Säsongens början tas från lagets tidigaste match (med marginal för
+    träningsmatcher och cuper strax före). Utan matcher behålls alla.
+    """
+    starts = [m.dt for m in matches if m.dt is not None]
+    if not starts:
+        return list(replays)
+    earliest = min(starts) - PLAY_SEASON_MARGIN
+    return [g for g in replays if g.start is not None and g.start >= earliest]

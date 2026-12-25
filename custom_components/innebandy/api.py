@@ -49,7 +49,6 @@ _LOGGER = logging.getLogger(__name__)
 # Ett vanligt efternamn ger hundratals träffar; listan i config flow begränsas.
 MAX_PLAYER_RESULTS: Final = 50
 
-SIGNATURE_REFRESH_ERROR: Final = "signature_refresh"
 TRANSIENT_STATUSES: Final = (502, 503, 504)
 TRANSIENT_RETRIES: Final = 3
 TRANSIENT_BACKOFF: Final = 0.5
@@ -82,6 +81,20 @@ def count_requests() -> Iterator[list[int]]:
         yield counter
     finally:
         _REQUEST_COUNTER.reset(token)
+
+
+def _error_code(text: str) -> str | None:
+    """Felkoden ur ett JSON-felsvar (t.ex. {"Error": "signature_refresh"}),
+    bara för loggning."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(data, dict):
+        for key in ("Error", "error", "Code", "code"):
+            if isinstance(value := data.get(key), str):
+                return value[:50]
+    return None
 
 
 @dataclass(slots=True)
@@ -193,14 +206,19 @@ class IbisApiClient:
         *,
         body: dict[str, Any] | None = None,
     ) -> Any:
-        """Följer upp signature_refresh (401) en gång och
-        försöker igen med backoff vid tillfälliga fel (502/503/504)."""
+        """Förnyar token + handshake en gång vid 401 och
+        försöker igen med backoff vid tillfälliga fel (502/503/504).
+
+        Förnyelsen och omförsöken räknas var för sig, så en förnyelse tar
+        inte ett av omförsöken vid tillfälliga fel.
+        """
         body_str = "" if body is None else json.dumps(body)
         split = urlsplit(url)
         path = split.path + ("?" + split.query if split.query else "")
 
         await self._auth.ensure_token()
-        attempt = 0
+        refreshed = False
+        retries = 0
         while True:
             headers = self._auth.signed_headers(method, path, body_str)
             if body_str:
@@ -225,23 +243,27 @@ class IbisApiClient:
                 )
                 if resp.status == 404:
                     return None
-                if resp.status == 401 and attempt == 0:
-                    text = await resp.text()
-                    if SIGNATURE_REFRESH_ERROR in text:
-                        self.stats.signature_refreshes += 1
-                        _LOGGER.debug("signature_refresh – förnyar token")
-                        await self._auth.refresh()
-                        attempt += 1
-                        continue
-                if resp.status in TRANSIENT_STATUSES and attempt < TRANSIENT_RETRIES:
-                    delay = TRANSIENT_BACKOFF * (2**attempt)
-                    attempt += 1
+                if resp.status == 401 and not refreshed:
+                    # Statuskoden räcker: oavsett hur API:et formulerar felet
+                    # (signature_refresh, utgånget token …) är botemedlet ett
+                    # nytt token + handshake, och det görs bara en gång.
+                    self.stats.signature_refreshes += 1
+                    _LOGGER.debug(
+                        "HTTP 401 (%s) – förnyar token",
+                        _error_code(await resp.text()) or "okänd orsak",
+                    )
+                    await self._auth.refresh()
+                    refreshed = True
+                    continue
+                if resp.status in TRANSIENT_STATUSES and retries < TRANSIENT_RETRIES:
+                    delay = TRANSIENT_BACKOFF * (2**retries)
+                    retries += 1
                     self.stats.retries += 1
                     _LOGGER.debug(
                         "HTTP %d för %s – försök %d om %.1fs",
                         resp.status,
                         path,
-                        attempt + 1,
+                        retries + 1,
                         delay,
                     )
                     await asyncio.sleep(delay)
@@ -257,14 +279,14 @@ class IbisApiClient:
                     # eller fel Content-Type; det ska inte bli ett krasch.
                     return await resp.json(content_type=None)
                 except ValueError:
-                    if attempt < TRANSIENT_RETRIES:
-                        delay = TRANSIENT_BACKOFF * (2**attempt)
-                        attempt += 1
+                    if retries < TRANSIENT_RETRIES:
+                        delay = TRANSIENT_BACKOFF * (2**retries)
+                        retries += 1
                         self.stats.retries += 1
                         _LOGGER.debug(
                             "Ogiltig JSON för %s – försök %d om %.1fs",
                             path,
-                            attempt + 1,
+                            retries + 1,
                             delay,
                         )
                         await asyncio.sleep(delay)
@@ -285,7 +307,7 @@ class IbisApiClient:
 
         Ett svar som är yngre än GET_CACHE_TTL återanvänds, och om samma
         URL redan hämtas väntar anroparen på det anropet i stället för att
-        göra ett nytt. Fel cachas inte.
+        göra ett nytt. Fel och 404 cachas inte.
         """
         full = self._url_with_query(url, params)
         cached = self._cache.get(full)
@@ -302,7 +324,10 @@ class IbisApiClient:
             data = await asyncio.shield(task)
         finally:
             self._inflight.pop(full, None)
-        self._store(full, data)
+        # 404 (None) cachas inte: ett nyss skapat lag eller en hall ska
+        # hittas direkt, inte först när cachen gått ut.
+        if data is not None:
+            self._store(full, data)
         return data
 
     def _store(self, url: str, data: Any) -> None:

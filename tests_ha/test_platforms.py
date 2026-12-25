@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -398,3 +399,42 @@ async def test_knappen_uppdatera(
     await hass.async_block_till_done()
     # Knappen hämtar även tabellen, utan att vänta på nästa schemalagda tillfälle.
     assert mock_api["get_standings"].await_count > calls
+
+
+async def test_hall_har_ingen_truppsensor(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    venue = _venue_entry(hass)
+    # En truppsensor från en äldre version tas bort vid start.
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{venue.entry_id}_squad", config_entry=venue
+    )
+    assert await hass.config_entries.async_setup(venue.entry_id)
+    await hass.async_block_till_done()
+
+    assert registry.async_get(old.entity_id) is None
+    assert not [
+        e
+        for e in er.async_entries_for_config_entry(registry, venue.entry_id)
+        if e.unique_id.endswith("_squad")
+    ]
+
+
+async def test_upprepade_handshakefel_ger_reparation(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    venue = _venue_entry(hass)
+    assert await hass.config_entries.async_setup(venue.entry_id)
+    await hass.async_block_till_done()
+    coordinator = venue.runtime_data.coordinator
+    auth = hass.data[DATA_SHARED].client.auth
+    issues = ir.async_get(hass)
+
+    auth.handshake_failures = 3
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, "handshake_failed") is not None
+
+    auth.handshake_failures = 0
+    await coordinator.async_refresh()
+    assert issues.async_get_issue(DOMAIN, "handshake_failed") is None

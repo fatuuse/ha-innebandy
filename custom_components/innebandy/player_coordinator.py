@@ -15,6 +15,7 @@ from .api import IbisApiClient
 from .const import DOMAIN, PLAYER_REFRESH_INTERVAL, ObjectType
 from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError
 from .models import PlayerData
+from .shared import sync_handshake_issue
 from .summaries import build_player_data
 
 if TYPE_CHECKING:
@@ -52,6 +53,12 @@ class PlayerCoordinator(DataUpdateCoordinator[PlayerData]):
         self._not_found_issue_id = f"object_not_found_{entry.entry_id}"
 
     async def _async_update_data(self) -> PlayerData:
+        try:
+            return await self._update()
+        finally:
+            sync_handshake_issue(self.hass, self.client.auth)
+
+    async def _update(self) -> PlayerData:
         try:
             profile, career = await asyncio.gather(
                 self.client.get_player(self.object_id),

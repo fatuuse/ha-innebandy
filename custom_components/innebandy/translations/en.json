@@ -92,6 +92,10 @@
     "signing_missing": {
       "title": "Signing module missing",
       "description": "The file signing.py is missing from custom_components/innebandy. The Innebandy API rejects unsigned requests, so no data can be fetched. Add the file and restart Home Assistant."
+    },
+    "handshake_failed": {
+      "title": "Cannot connect securely to the Innebandy API",
+      "description": "The handshake with the Innebandy API has failed {count} times in a row, so requests cannot be signed and the API rejects them. This is usually a temporary problem at api.innebandy.se. If it persists, check that Home Assistant can reach api.innebandy.se and that the integration is up to date. The issue disappears by itself when the handshake succeeds again."
     }
   },
   "exceptions": {

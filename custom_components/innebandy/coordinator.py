@@ -48,6 +48,7 @@ from .models import (
     TeamInfo,
 )
 from .play import PlayClient
+from .shared import sync_handshake_issue
 from .summaries import (
     active_competition_ids,
     build_ibis_data,
@@ -62,9 +63,11 @@ from .summaries import (
     penalty_events,
     play_events,
     schedule_changes,
+    season_replays,
     standings_due,
     stats_url,
     status_events,
+    with_class_codes,
 )
 
 if TYPE_CHECKING:
@@ -317,6 +320,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
                 # Utan aktuell lagdata får hallen skicka händelserna i stället.
                 self._dedupe.remove_entry(self.config_entry.entry_id)
                 raise
+            finally:
+                sync_handshake_issue(self.hass, self.client.auth)
 
     async def _update(self, calls: list[int]) -> IbisData:
         """En uppdatering; calls räknar postens egna HTTP-anrop."""
@@ -325,6 +330,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         now = dt_util.utcnow()
         try:
             matches = await self._fetch_matches(previous, now)
+            if self.object_type is ObjectType.VENUE:
+                matches = [with_class_codes(m) for m in matches]
         except IbisApiError as err:
             if err.status == 404:
                 self._create_not_found_issue()
@@ -368,7 +375,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             players=self._player_stats,
             team_info=self._team_info,
             play_links=self._play_links,
-            play_replays=self._play_replays or (),
+            play_replays=season_replays(self._play_replays or (), matches),
         )
         self._fire_events(previous, matches)
         interval = next_update_seconds(

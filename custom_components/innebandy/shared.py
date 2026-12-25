@@ -16,15 +16,17 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Final
 
 import aiohttp
 from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util.hass_dict import HassKey
 
 from .api import IbisApiClient
-from .auth import IbisAuth
+from .auth import HANDSHAKE_FAILURE_THRESHOLD, IbisAuth
 from .const import DOMAIN
 from .dedupe import EventDeduplicator
 
@@ -93,3 +95,25 @@ def _async_close(hass: HomeAssistant) -> None:
     # detach() är synkron och är det Home Assistant själv använder vid
     # avstängning; inga anrop pågår när sista posten laddats ur.
     shared.session.detach()
+
+
+HANDSHAKE_ISSUE: Final = "handshake_failed"
+
+
+@callback
+def sync_handshake_issue(hass: HomeAssistant, auth: IbisAuth) -> None:
+    """Visa ett ärende i Reparationer när handshake misslyckas upprepade
+    gånger (annars blir det bara svårbegripliga 401:or), och ta bort det
+    när ett handshake lyckas igen."""
+    if auth.handshake_failures >= HANDSHAKE_FAILURE_THRESHOLD:
+        ir.async_create_issue(
+            hass,
+            DOMAIN,
+            HANDSHAKE_ISSUE,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key=HANDSHAKE_ISSUE,
+            translation_placeholders={"count": str(auth.handshake_failures)},
+        )
+    elif auth.handshake_failures == 0:
+        ir.async_delete_issue(hass, DOMAIN, HANDSHAKE_ISSUE)
