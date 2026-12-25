@@ -67,8 +67,8 @@ def parse_match(raw: dict[str, Any]) -> Match:
         dt=dt,
         home_team=str(raw.get("HomeTeam") or "").strip(),
         away_team=str(raw.get("AwayTeam") or "").strip(),
-        home_score=raw.get("GoalsHomeTeam"),
-        away_score=raw.get("GoalsAwayTeam"),
+        home_score=_score(raw.get("GoalsHomeTeam")),
+        away_score=_score(raw.get("GoalsAwayTeam")),
         has_final=bool(raw.get("HasFinalResult")),
         cancelled=bool(raw.get("Cancelled")),
         postponed=bool(raw.get("Postponed")),
@@ -146,6 +146,23 @@ def _parse_datetime(dt_str: str) -> datetime | None:
 
 def _int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _score(value: Any) -> int | None:
+    """Antal mål som int, eller None om det saknas eller är ogiltigt.
+
+    API:et skickar int, men en sträng ("4") eller ett heltal som float
+    accepteras så att jämförelser i summaries aldrig får fel typ.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        return int(value) if value.is_integer() and value >= 0 else None
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
 
 
 def _optional_id(value: Any) -> int | None:

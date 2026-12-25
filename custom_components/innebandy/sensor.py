@@ -18,9 +18,10 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import Outcome
+from .const import DOMAIN, Outcome
 from .coordinator import IbisCoordinator
 from .entity import IbisEntity, PlayerEntity
 from .models import AttrValue, IbisData, PlayerData
@@ -66,6 +67,7 @@ SENSORS: Final[tuple[IbisSensorEntityDescription, ...]] = (
     IbisSensorEntityDescription(
         key="squad",
         translation_key="squad",
+        team_only=True,
         value_fn=lambda d: d.squad_count,
         attributes_fn=lambda d: d.squad_attributes,
         picture_fn=lambda d: d.team_logo,
@@ -105,12 +107,14 @@ async def async_setup_entry(
         )
         return
     is_team = coordinator.team_id is not None
-    entities: list[SensorEntity] = [
-        IbisSensor(coordinator, desc)
+    wanted = [
+        desc
         for desc in SENSORS
         if (is_team or not desc.team_only)
         and (desc.key != "play" or coordinator.play_channel)
     ]
+    _remove_unused(hass, entry, {d.key for d in SENSORS} - {d.key for d in wanted})
+    entities: list[SensorEntity] = [IbisSensor(coordinator, desc) for desc in wanted]
     entities += [
         IbisPlayerSensor(coordinator, pid, _player_name(coordinator.data, pid))
         for pid in sorted(coordinator.player_ids)
@@ -317,3 +321,18 @@ class PlayerProfileSensor(PlayerEntity, SensorEntity):
     @property
     def entity_picture(self) -> str | None:
         return self.entity_description.picture_fn(self.coordinator.data)
+
+
+@callback
+def _remove_unused(
+    hass: HomeAssistant, entry: InnebandyConfigEntry, keys: set[str]
+) -> None:
+    """Ta bort sensorer som inte gäller posten längre, t.ex. Trupp för en
+    hall (skapades i äldre versioner) eller Innebandy Play när det stängts av."""
+    registry = er.async_get(hass)
+    for key in keys:
+        entity_id = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_{key}"
+        )
+        if entity_id is not None:
+            registry.async_remove(entity_id)
