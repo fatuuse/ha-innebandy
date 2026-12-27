@@ -92,6 +92,7 @@ def mock_api() -> Generator[dict[str, AsyncMock]]:
         "get_venue_matches": AsyncMock(return_value=[make_match()]),
         "get_team_matches": AsyncMock(return_value=[make_match()]),
         "get_match_detail": AsyncMock(return_value=MatchDetail()),
+        "get_lineup_counts": AsyncMock(return_value=(10, 10)),
         "get_competition_matches": AsyncMock(return_value=[]),
         "team_competitions": AsyncMock(return_value={900001: "Testserien"}),
         "team_info": AsyncMock(

@@ -1,0 +1,19 @@
+# Testa notisen för saknad laguppställning utan att vänta på en riktig match.
+# Skriptet skickar ett påhittat lineup_missing-event, precis som integrationen
+# gör, så att automationen i notis_laguppstallning.yaml (och notis_alla_lag.yaml)
+# triggas direkt.
+#
+# Lägg in under Inställningar → Automationer och scener → Skript → Lägg till
+# skript → Redigera i YAML, och kör det med "Kör". Ingen data skickas till
+# förbundet; eventet finns bara i din Home Assistant.
+alias: Innebandy – testa notis om laguppställning
+icon: mdi:clipboard-alert-outline
+sequence:
+  - event: innebandy_match_event
+    event_data:
+      type: lineup_missing
+      name: Testlag A
+      match: Testlag A – Testlag B
+      match_id: 0
+      time: "{{ (now() + timedelta(days=3)).isoformat() }}"
+      url: https://stats.innebandy.se/

@@ -116,6 +116,9 @@
     },
     "entry_not_loaded": {
       "message": "{name} is not loaded."
+    },
+    "api_unavailable": {
+      "message": "The Innebandy API is temporarily unavailable (HTTP {status}). Trying again in a few minutes."
     }
   },
   "entity": {
@@ -194,7 +197,8 @@
               "match_ended": "Match ended",
               "match_changed": "Match changed",
               "broadcast_started": "Broadcast started",
-              "highlight": "Highlight"
+              "highlight": "Highlight",
+              "lineup_missing": "Lineup missing"
             }
           }
         }

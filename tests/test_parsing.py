@@ -7,6 +7,7 @@ import pytest
 from custom_components.innebandy.const import MatchStatus
 from custom_components.innebandy.parsing import (
     parse_goal_events,
+    parse_lineup_counts,
     parse_match,
     parse_match_detail,
     parse_matches,
@@ -530,3 +531,14 @@ def test_parse_match_validerar_mal(raw: object, expected: int | None) -> None:
     match = parse_match(dict(RAW_MATCH, GoalsHomeTeam=raw, GoalsAwayTeam=raw))
     assert match.home_score == expected
     assert match.away_score == expected
+
+
+def test_parse_lineup_counts() -> None:
+    raw = {
+        "HomeTeam": "Testlag A",
+        "AwayTeam": "Testlag B",
+        "HomeTeamPlayers": None,
+        "AwayTeamPlayers": [{"Name": "Spelare Test"}, {"Name": "Spelare Två"}],
+    }
+    assert parse_lineup_counts(raw) == (0, 2)
+    assert parse_lineup_counts(None) == (0, 0)

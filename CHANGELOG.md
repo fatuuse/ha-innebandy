@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.10] - 2026-12-27
+- Kräver Python 3.13 (som Home Assistant 2025.2 och senare)
+- Högst 4 samtidiga anrop mot förbundets API (2 mot Play) för alla lag, hallar och spelare tillsammans; 30 s timeout per anrop
+- Tillfälliga fel (nätverk, 408/429/5xx) försöks igen inom 5 minuter, permanenta (t.ex. 403) tidigast efter en timme; 429/503 följer `Retry-After` (högst 30 s)
+- Avbrutna uppdateringar räknas inte längre som API-fel
+- Ett avbrutet anrop startar inte ett dubbelt anrop; svaret cachas av den uppgift som gjorde det
+- Tokenförnyelse delas: samtidiga 401:or ger en förnyelse, och ett avbrutet anrop avbryter inte förnyelsen för de andra
+- Sessioner stängs med `close()` i stället för `detach()`
+- Påminnelse om laguppställning: eventet `lineup_missing` tre dygn före lagets match om inga spelare är inlagda (kontroll var 6:e timme), attributen `lineup_players`/`lineup_registered` på Nästa match, och en sista hämtning när matchen startat (visas på Pågående match)
+- Nya exempel `notis_laguppstallning.yaml` och testskriptet `test_notis_laguppstallning.yaml`
+
 ## [0.3.9] - 2026-12-25
 - `match_ended` skickas även när hela matchen missats (status okänd eller planerad → avslutad)
 - Mål valideras vid parsing: sträng ("4") eller heltal som float blir int, annat blir okänt i stället för krasch

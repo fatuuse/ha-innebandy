@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import AsyncMock
 
+import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -26,6 +28,13 @@ from custom_components.innebandy.const import (
     EVENT_MATCH_EVENT,
     MatchStatus,
 )
+from custom_components.innebandy.exceptions import (
+    PERMANENT_RETRY_INTERVAL,
+    TRANSIENT_RETRY_INTERVAL,
+    IbisApiError,
+    IbisConnectionError,
+)
+from custom_components.innebandy.models import MatchDetail
 from custom_components.innebandy.shared import DATA_SHARED
 
 from .conftest import make_match
@@ -102,6 +111,7 @@ async def test_omladdning_stanger_inte_delad_session(
 
     assert await hass.config_entries.async_unload(venue.entry_id)
     assert await hass.config_entries.async_unload(team.entry_id)
+    await hass.async_block_till_done()  # sessionen stängs asynkront med close()
     assert session.closed
 
 
@@ -438,3 +448,151 @@ async def test_upprepade_handshakefel_ger_reparation(
     auth.handshake_failures = 0
     await coordinator.async_refresh()
     assert issues.async_get_issue(DOMAIN, "handshake_failed") is None
+
+
+async def test_paminnelse_nar_laguppstallning_saknas(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    match = make_match(home_team_id=111111, away_team_id=999999)
+    mock_api["get_team_matches"].return_value = [match]
+    mock_api["get_lineup_counts"].return_value = (0, 12)
+    team = _team_entry(hass)
+    events = async_capture_events(hass, EVENT_MATCH_EVENT)
+    assert await hass.config_entries.async_setup(team.entry_id)
+    await hass.async_block_till_done()
+    coordinator = team.runtime_data.coordinator
+    assert coordinator.data.next_attributes["lineup_registered"] is False
+    assert events == []  # inte vid första uppdateringen
+
+    # Nästa kontroll (efter LINEUP_RECHECK) skickar påminnelsen, en gång.
+    coordinator._lineup_checked.clear()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    coordinator._lineup_checked.clear()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["type"] for e in events] == ["lineup_missing"]
+
+    # Spelare inlagda: attributet uppdateras och inga fler anrop görs.
+    mock_api["get_lineup_counts"].return_value = (11, 12)
+    coordinator._lineup_checked.clear()
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.data.next_attributes["lineup_players"] == 11
+    calls = mock_api["get_lineup_counts"].await_count
+    await coordinator.async_refresh()
+    assert mock_api["get_lineup_counts"].await_count == calls
+
+
+async def test_laguppstallning_hamtas_en_gang_vid_start(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    match = make_match(
+        home_team_id=111111, away_team_id=999999, status=MatchStatus.IN_PROGRESS
+    )
+    mock_api["get_team_matches"].return_value = [match]
+    mock_api["get_lineup_counts"].return_value = (14, 12)
+    team = _team_entry(hass)
+    assert await hass.config_entries.async_setup(team.entry_id)
+    await hass.async_block_till_done()
+    coordinator = team.runtime_data.coordinator
+    assert coordinator.data.live_attributes["lineup_players"] == 14
+
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert mock_api["get_lineup_counts"].await_count == 1
+
+
+async def test_avbruten_uppdatering_raknas_inte_som_fel(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    """Ett avbrott (t.ex. omladdning) under hämtningen ska avbryta
+    uppdateringen, inte behandlas som ett API-fel."""
+    live = make_match(
+        home_team_id=111111, status=MatchStatus.IN_PROGRESS, home_score=0, away_score=0
+    )
+    mock_api["get_team_matches"].return_value = [live]
+    team = _team_entry(hass)
+    assert await hass.config_entries.async_setup(team.entry_id)
+    await hass.async_block_till_done()
+    coordinator = team.runtime_data.coordinator
+
+    mock_api["get_team_matches"].return_value = [replace(live, home_score=1)]
+    mock_api["get_match_detail"].side_effect = asyncio.CancelledError
+    with pytest.raises(asyncio.CancelledError):
+        await coordinator.async_refresh()
+    assert coordinator.last_update_success
+
+    mock_api["get_match_detail"].side_effect = None
+    mock_api["get_match_detail"].return_value = MatchDetail()
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+
+
+async def test_natverket_forsvinner_mitt_under_match(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    live = make_match(
+        home_team_id=111111, status=MatchStatus.IN_PROGRESS, home_score=2, away_score=1
+    )
+    mock_api["get_team_matches"].return_value = [live]
+    team = _team_entry(hass)
+    assert await hass.config_entries.async_setup(team.entry_id)
+    await hass.async_block_till_done()
+    coordinator = team.runtime_data.coordinator
+    live_interval = coordinator.update_interval
+
+    mock_api["get_team_matches"].side_effect = IbisConnectionError("nere")
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert not coordinator.last_update_success
+    # Försöker igen i samma takt som under match, och senaste data finns kvar.
+    assert coordinator.update_interval == live_interval
+    assert coordinator.data.live_match is not None
+
+    mock_api["get_team_matches"].side_effect = None
+    mock_api["get_team_matches"].return_value = [replace(live, home_score=3)]
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data.live_match.home_score == 3
+
+
+async def test_tillfalligt_fel_forsoker_snart_permanent_vantar(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    venue = _venue_entry(hass)
+    assert await hass.config_entries.async_setup(venue.entry_id)
+    await hass.async_block_till_done()
+    coordinator = venue.runtime_data.coordinator
+    assert coordinator.update_interval == timedelta(days=1)
+
+    mock_api["get_venue_matches"].side_effect = IbisApiError(429, "för många")
+    await coordinator.async_refresh()
+    assert coordinator.update_interval == timedelta(seconds=TRANSIENT_RETRY_INTERVAL)
+    assert coordinator.last_exception.translation_key == "api_unavailable"
+
+    mock_api["get_venue_matches"].side_effect = IbisApiError(403, "nej")
+    await coordinator.async_refresh()
+    assert coordinator.update_interval == timedelta(seconds=PERMANENT_RETRY_INTERVAL)
+    assert coordinator.last_exception.translation_key == "api_error"
+
+    mock_api["get_venue_matches"].side_effect = None
+    await coordinator.async_refresh()
+    assert coordinator.update_interval == timedelta(days=1)
+
+
+async def test_felaktig_hall_paverkar_inte_lag(
+    hass: HomeAssistant, mock_api: dict[str, AsyncMock]
+) -> None:
+    mock_api["get_venue_matches"].side_effect = IbisApiError(404, "saknas")
+    venue = _venue_entry(hass)
+    team = _team_entry(hass)
+    assert await hass.config_entries.async_setup(team.entry_id)
+    await hass.async_block_till_done()
+
+    assert team.state is ConfigEntryState.LOADED
+    assert venue.state is ConfigEntryState.SETUP_RETRY
+    assert team.runtime_data.coordinator.last_update_success
+    assert hass.states.get("sensor.testlag_a_p2014b_nasta_match") is not None
+    # Den delade klienten lever kvar för laget.
+    assert hass.data[DATA_SHARED].entry_ids == {team.entry_id}

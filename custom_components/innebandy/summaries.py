@@ -15,6 +15,7 @@ from typing import Any, Final
 
 from .const import (
     DETAIL_EVERY,
+    LINEUP_WARNING,
     MAX_MATCH_LENGTH,
     NEAR_WINDOW,
     POLL_INTERVAL_FAR,
@@ -480,6 +481,7 @@ def match_attributes(
     detail: MatchDetail | None = None,
     team_id: int | None = None,
     play: PlayGame | None = None,
+    lineup: int | None = None,
 ) -> dict[str, AttrValue]:
     """Attribut för en match-sensor.
 
@@ -513,6 +515,9 @@ def match_attributes(
         "highlight_url": play.highlight_url if play else None,
         "referees": list(match.referees) or None,
         "spectators": match.spectators,
+        # Bara när laguppställningen kontrollerats (tre dygn före och vid start).
+        "lineup_players": lineup,
+        "lineup_registered": lineup > 0 if lineup is not None else None,
     }
     if detail is not None:
         optional["shots_home"] = detail.shots_home
@@ -636,6 +641,7 @@ def build_ibis_data(
     team_info: TeamInfo | None = None,
     play_links: Mapping[int, PlayGame] | None = None,
     play_replays: Sequence[PlayGame] = (),
+    lineups: Mapping[int, int] | None = None,
 ) -> IbisData:
     """Beräkna allt entities visar – en gång per uppdatering."""
     links = play_links or {}
@@ -668,13 +674,17 @@ def build_ibis_data(
         last_value=result_line(last),
         last_outcome=outcome(last, team_id),
         next_attributes=match_attributes(
-            nxt, team_id=team_id, play=links.get(nxt.match_id) if nxt else None
+            nxt,
+            team_id=team_id,
+            play=links.get(nxt.match_id) if nxt else None,
+            lineup=(lineups or {}).get(nxt.match_id) if nxt else None,
         ),
         live_attributes=match_attributes(
             live,
             details.get(live.match_id) if live else None,
             team_id,
             links.get(live.match_id) if live else None,
+            lineup=(lineups or {}).get(live.match_id) if live else None,
         ),
         last_attributes=_last_attributes(
             last, team_id, links.get(last.match_id) if last else None
@@ -1160,3 +1170,73 @@ def season_replays(
         return list(replays)
     earliest = min(starts) - PLAY_SEASON_MARGIN
     return [g for g in replays if g.start is not None and g.start >= earliest]
+
+
+def lineup_matches(
+    matches: Iterable[Match], team_id: int | None, now: datetime
+) -> list[Match]:
+    """Lagets kommande matcher där laguppställningen ska kontrolleras:
+    inom LINEUP_WARNING (tre dygn) före avspark, inte inställda eller
+    uppskjutna."""
+    if team_id is None:
+        return []
+    window = timedelta(seconds=LINEUP_WARNING)
+    return [
+        m
+        for m in matches
+        if m.status is MatchStatus.PLANNED
+        and m.dt is not None
+        and now < m.dt <= now + window
+        and not m.cancelled
+        and not m.postponed
+        and team_id in (m.home_team_id, m.away_team_id)
+    ]
+
+
+def started_lineup_matches(
+    matches: Iterable[Match], team_id: int | None
+) -> list[Match]:
+    """Lagets pågående matcher (laguppställningen hämtas en gång vid start)."""
+    if team_id is None:
+        return []
+    return [
+        m
+        for m in matches
+        if m.status in (MatchStatus.IN_PROGRESS, MatchStatus.INTERMISSION)
+        and team_id in (m.home_team_id, m.away_team_id)
+    ]
+
+
+def own_lineup_count(match: Match, team_id: int, counts: tuple[int, int]) -> int:
+    """Antal inlagda spelare för det egna laget."""
+    return counts[0] if match.home_team_id == team_id else counts[1]
+
+
+def next_lineup_check(
+    matches: Iterable[Match], team_id: int | None, now: datetime
+) -> float | None:
+    """Sekunder tills nästa match går in i påminnelsefönstret (för att
+    vakna i tid även när det annars är långt mellan uppdateringarna)."""
+    if team_id is None:
+        return None
+    window = timedelta(seconds=LINEUP_WARNING)
+    starts = [
+        m.dt - window
+        for m in matches
+        if m.status is MatchStatus.PLANNED
+        and m.dt is not None
+        and m.dt - window > now
+        and team_id in (m.home_team_id, m.away_team_id)
+    ]
+    return (min(starts) - now).total_seconds() if starts else None
+
+
+def lineup_event(match: Match) -> IbisEvent:
+    """Påminnelse: laget har inte lagt in några spelare."""
+    return IbisEvent(
+        type=EventType.LINEUP_MISSING,
+        match=match.title,
+        match_id=match.match_id,
+        score=None,
+        time=match.dt.isoformat() if match.dt else None,
+    )

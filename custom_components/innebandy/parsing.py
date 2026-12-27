@@ -513,3 +513,19 @@ def parse_play_games(raw: Any) -> list[PlayGame]:
             )
         )
     return games
+
+
+def parse_lineup_counts(raw: Any) -> tuple[int, int]:
+    """Antal inlagda spelare (hemma, borta) ur matches/{id}/lineups.
+
+    Listan är null tills laget lagt in spelare. Bara antalet används;
+    namn och personuppgifter läses inte.
+    """
+    if not isinstance(raw, dict):
+        return (0, 0)
+
+    def count(key: str) -> int:
+        players = raw.get(key)
+        return len(players) if isinstance(players, list) else 0
+
+    return (count("HomeTeamPlayers"), count("AwayTeamPlayers"))

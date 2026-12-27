@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .api import IbisApiClient
 from .const import DOMAIN, PLAYER_REFRESH_INTERVAL, ObjectType
-from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError
+from .exceptions import IbisApiError, IbisError, retry_interval
 from .models import PlayerData
-from .shared import sync_handshake_issue
+from .shared import sync_handshake_issue, update_failed
 from .summaries import build_player_data
 
 if TYPE_CHECKING:
@@ -64,22 +64,13 @@ class PlayerCoordinator(DataUpdateCoordinator[PlayerData]):
                 self.client.get_player(self.object_id),
                 self.client.get_player_career(self.object_id),
             )
-        except IbisApiError as err:
-            if err.status == 404:
+        except IbisError as err:
+            if isinstance(err, IbisApiError) and err.status == 404:
                 self._create_not_found_issue()
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="api_error",
-                translation_placeholders={"status": str(err.status)},
-            ) from err
-        except IbisConnectionError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="connection_error"
-            ) from err
-        except IbisAuthError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="auth_error"
-            ) from err
+            seconds = retry_interval(err, PLAYER_REFRESH_INTERVAL)
+            self.update_interval = timedelta(seconds=seconds)
+            raise update_failed(err) from err
+        self.update_interval = timedelta(seconds=PLAYER_REFRESH_INTERVAL)
         ir.async_delete_issue(self.hass, DOMAIN, self._not_found_issue_id)
         return build_player_data(profile, career)
 

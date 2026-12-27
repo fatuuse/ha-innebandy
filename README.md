@@ -75,6 +75,15 @@ lagets alternativ. Lagets kanal på play.innebandy.se hittas på lagets namn
 Play kontrolleras en gång per dygn, efter varje match och var 5:e minut kring
 och under match. Fel mot Play påverkar aldrig resten av integrationen.
 
+**Laguppställning** (lag): från tre dygn före avspark kontrolleras om laget
+lagt in spelare i matchens laguppställning. Saknas spelare skickas eventtypen
+`lineup_missing` (en gång per match, med `url` till matchen), och sensorn
+*Nästa match* får attributen `lineup_players` och `lineup_registered`. Ett
+anrop var 6:e timme tills spelare finns, bara inom de tre dygnen. När matchen
+startat hämtas uppställningen en gång till, och sensorn *Pågående match* visar
+den senaste (`lineup_players`). Se
+`examples/notis_laguppstallning.yaml`.
+
 **Knappen Uppdatera** (under Kontroller på enheten) hämtar lagets, hallens
 eller spelarens data direkt, inklusive tabell och trupp. Samma sak som
 tjänsten `innebandy.refresh` med `include_standings`.

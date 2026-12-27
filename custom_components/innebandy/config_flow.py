@@ -51,7 +51,13 @@ from .const import (
     STATS_BASE,
     ObjectType,
 )
-from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError, IbisError
+from .exceptions import (
+    IbisApiError,
+    IbisAuthError,
+    IbisConnectionError,
+    IbisError,
+    raise_if_cancelled,
+)
 from .play import PlayClient
 from .summaries import (
     parse_play_channel,
@@ -99,7 +105,10 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_remove(self) -> None:
         """Flödet är klart eller avbrutet: stäng sessionen."""
         if self._session is not None:
-            self._session.detach()
+            if not self._session.closed:
+                self.hass.async_create_task(
+                    self._session.close(), "innebandy: stäng flödets session"
+                )
             self._session = None
         self._client = None
 
@@ -256,10 +265,11 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
             *(client.get_venue_matches(season, venue_id) for venue_id in ids),
             return_exceptions=True,
         )
+        raise_if_cancelled(results)
         self._match_counts = {
             venue_id: len(result)
             for venue_id, result in zip(ids, results, strict=True)
-            if not isinstance(result, BaseException)
+            if not isinstance(result, Exception)
         }
         self._results.sort(
             key=lambda r: -self._match_counts.get(int(r.get("ObjectID") or 0), -1)
@@ -470,6 +480,9 @@ class InnebandyOptionsFlow(OptionsFlow):
     def async_remove(self) -> None:
         """Flödet är klart eller avbrutet: stäng sessionen."""
         if self._session is not None:
-            self._session.detach()
+            if not self._session.closed:
+                self.hass.async_create_task(
+                    self._session.close(), "innebandy: stäng flödets session"
+                )
             self._session = None
         self._client = None

@@ -27,7 +27,6 @@ from .const import (
     ObjectType,
 )
 from .coordinator import IbisCoordinator
-from .play import PlayClient
 from .player_coordinator import PlayerCoordinator
 from .runtime import IbisRuntimeData, InnebandyConfigEntry
 from .services import async_setup_services
@@ -74,7 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: InnebandyConfigEntry) ->
             live_interval=entry.options.get(CONF_LIVE_INTERVAL),
             events_enabled=entry.options.get(CONF_EVENTS),
             dedupe=shared.dedupe,
-            play=PlayClient(shared.session),
+            play=shared.play,
             play_channel=(
                 entry.options.get(CONF_PLAY_CHANNEL) or None
                 if entry.options.get(CONF_PLAY)

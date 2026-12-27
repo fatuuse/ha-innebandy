@@ -989,3 +989,36 @@ def test_status_events_slutsignal_nar_matchen_missats(before: MatchStatus) -> No
     events = summaries.status_events([old], [new])
     assert [e.type for e in events] == [EventType.MATCH_ENDED]
     assert events[0].score == "4 – 2"
+
+
+def test_lineup_matches_bara_egna_inom_tva_dygn() -> None:
+    own = _match(match_id=30, home_team_id=111111, dt=NOW + timedelta(hours=70))
+    later = _match(match_id=31, away_team_id=111111, dt=NOW + timedelta(days=5))
+    other = _match(match_id=32, home_team_id=5, dt=NOW + timedelta(hours=10))
+    postponed = replace(own, match_id=33, postponed=True)
+    found = summaries.lineup_matches([own, later, other, postponed], 111111, NOW)
+    assert [m.match_id for m in found] == [30]
+    assert summaries.lineup_matches([own], None, NOW) == []
+    # Vakna när den senare matchen går in i fönstret (5 dygn - 3 dygn).
+    wake = summaries.next_lineup_check([own, later], 111111, NOW)
+    assert wake == timedelta(days=2).total_seconds()
+
+
+def test_own_lineup_count_och_attribut() -> None:
+    home = _match(match_id=34, home_team_id=111111)
+    away = _match(match_id=35, away_team_id=111111)
+    assert summaries.own_lineup_count(home, 111111, (3, 9)) == 3
+    assert summaries.own_lineup_count(away, 111111, (3, 9)) == 9
+    attrs = summaries.match_attributes(home, team_id=111111, lineup=0)
+    assert attrs["lineup_players"] == 0
+    assert attrs["lineup_registered"] is False
+    assert "lineup_players" not in summaries.match_attributes(home, team_id=111111)
+
+
+def test_started_lineup_matches() -> None:
+    live = _match(match_id=36, home_team_id=111111, status=MatchStatus.IN_PROGRESS)
+    paus = replace(live, match_id=37, status=MatchStatus.INTERMISSION)
+    planned = replace(live, match_id=38, status=MatchStatus.PLANNED)
+    other = replace(live, match_id=39, home_team_id=5)
+    found = summaries.started_lineup_matches([live, paus, planned, other], 111111)
+    assert [m.match_id for m in found] == [36, 37]

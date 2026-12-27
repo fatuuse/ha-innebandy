@@ -28,6 +28,7 @@ variables:
       'match_changed': '📅 Matchändring',
       'broadcast_started': '📺 Sändning startad',
       'highlight': '🎬 Höjdpunkter',
+      'lineup_missing': '📋 Laguppställning saknas',
     }.get(typ, typ) }} – {{ d.name }}
   text: >-
     {% if typ in ['goal', 'assist'] %}
@@ -51,7 +52,7 @@ conditions:
   - condition: template
     value_template: >-
       {{ typ in ['match_started', 'goal', 'penalty', 'match_ended', 'match_changed',
-                 'broadcast_started', 'highlight'] }}
+                 'broadcast_started', 'highlight', 'lineup_missing'] }}
 actions:
   - action: notify.mobile_app_min_telefon
     data:

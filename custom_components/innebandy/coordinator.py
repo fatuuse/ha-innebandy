@@ -24,8 +24,10 @@ from .const import (
     EMPTY_STANDINGS_RECHECK,
     EVENT_MATCH_CHANGED,
     EVENT_MATCH_EVENT,
+    LINEUP_RECHECK,
     PLAY_LIVE_INTERVAL,
     POLL_INTERVAL_IDLE,
+    POLL_INTERVAL_MIN,
     POLL_PROFILES,
     SEASON_AUTO,
     SEASON_CHECK_INTERVAL,
@@ -35,7 +37,12 @@ from .const import (
     ObjectType,
 )
 from .dedupe import EventDeduplicator, change_key, event_key
-from .exceptions import IbisApiError, IbisAuthError, IbisConnectionError, IbisError
+from .exceptions import (
+    IbisApiError,
+    IbisError,
+    raise_if_cancelled,
+    retry_interval,
+)
 from .models import (
     IbisData,
     IbisEvent,
@@ -48,23 +55,28 @@ from .models import (
     TeamInfo,
 )
 from .play import PlayClient
-from .shared import sync_handshake_issue
+from .shared import sync_handshake_issue, update_failed
 from .summaries import (
     active_competition_ids,
     build_ibis_data,
     detail_due,
     goal_events,
     is_active,
+    lineup_event,
+    lineup_matches,
     link_play_games,
     match_url,
     merge_by_id,
     newly_finished,
+    next_lineup_check,
     next_update_seconds,
+    own_lineup_count,
     penalty_events,
     play_events,
     schedule_changes,
     season_replays,
     standings_due,
+    started_lineup_matches,
     stats_url,
     status_events,
     with_class_codes,
@@ -139,6 +151,13 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         self._play_fetched_at = 0.0
         self._play_links: dict[int, PlayGame] = {}
         self._play_events: list[IbisEvent] = []
+        # Laguppställning: egna spelare per match-ID, när det kontrollerades
+        # och vilka matcher som redan fått en påminnelse.
+        self._lineups: dict[int, int] = {}
+        self._lineup_checked: dict[int, float] = {}
+        self._lineup_warned: set[int] = set()
+        self._lineup_final: set[int] = set()
+        self._lineup_events: list[IbisEvent] = []
         self._not_found_issue_id = f"object_not_found_{entry.entry_id}"
 
         self._last_full_fetch = 0.0
@@ -332,22 +351,11 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             matches = await self._fetch_matches(previous, now)
             if self.object_type is ObjectType.VENUE:
                 matches = [with_class_codes(m) for m in matches]
-        except IbisApiError as err:
-            if err.status == 404:
+        except IbisError as err:
+            if isinstance(err, IbisApiError) and err.status == 404:
                 self._create_not_found_issue()
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="api_error",
-                translation_placeholders={"status": str(err.status)},
-            ) from err
-        except IbisConnectionError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="connection_error"
-            ) from err
-        except IbisAuthError as err:
-            raise UpdateFailed(
-                translation_domain=DOMAIN, translation_key="auth_error"
-            ) from err
+            self._schedule_retry(err)
+            raise update_failed(err) from err
 
         ir.async_delete_issue(self.hass, DOMAIN, self._not_found_issue_id)
         if self.team_id is not None:
@@ -364,6 +372,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
                 self._remove_old_standings()
         active = any(is_active(m, now) for m in matches)
         await self._update_play(matches, refresh_replays=slow_done, active=active)
+        await self._update_lineups(matches, now)
 
         data = build_ibis_data(
             matches,
@@ -376,6 +385,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             team_info=self._team_info,
             play_links=self._play_links,
             play_replays=season_replays(self._play_replays or (), matches),
+            lineups=self._lineups,
         )
         self._fire_events(previous, matches)
         interval = next_update_seconds(
@@ -386,6 +396,16 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             self.profile.far,
             self.profile.live_polling,
         )
+        lineup_in = next_lineup_check(matches, self.team_id, now)
+        if lineup_in is not None:
+            interval = int(max(POLL_INTERVAL_MIN, min(interval, lineup_in)))
+        # Saknas spelare: kontrollera igen efter LINEUP_RECHECK, även när det
+        # annars är ett dygn mellan uppdateringarna.
+        if any(
+            players == 0 and mid not in self._lineup_final
+            for mid, players in self._lineups.items()
+        ):
+            interval = min(interval, LINEUP_RECHECK)
         self.update_interval = timedelta(seconds=interval)
         _LOGGER.debug(
             "%s: %d matcher, %d kommande, live=%s, aktiv=%s, %d anrop, nästa om %ds",
@@ -467,8 +487,9 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             *(self.client.get_match_detail(m.match_id) for m in due),
             return_exceptions=True,
         )
+        raise_if_cancelled(results)
         for match, result in zip(due, results, strict=True):
-            if isinstance(result, BaseException):
+            if isinstance(result, Exception):
                 _LOGGER.debug("Matchdetaljer saknas: %s", type(result).__name__)
             else:
                 self._details[match.match_id] = result
@@ -509,8 +530,9 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             *(self.client.get_standings(cid, competitions[cid]) for cid in due),
             return_exceptions=True,
         )
+        raise_if_cancelled(tables)
         for table in tables:
-            if isinstance(table, BaseException):
+            if isinstance(table, Exception):
                 self._slow_failed = True
                 _LOGGER.debug("Tabell saknas: %s", type(table).__name__)
             elif table.rows:
@@ -538,12 +560,83 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
             len(self.player_ids),
         )
 
+    def _schedule_retry(self, err: IbisError) -> None:
+        """Nästa försök: snart vid tillfälliga fel, senare vid permanenta."""
+        current = self.update_interval.total_seconds() if self.update_interval else 0
+        seconds = retry_interval(err, current or self.profile.far)
+        self.update_interval = timedelta(seconds=seconds)
+        _LOGGER.debug(
+            "%s fel (%s), nytt försök om %ds",
+            "Tillfälligt" if err.transient else "Permanent",
+            type(err).__name__,
+            seconds,
+        )
+
     async def _safe(self, call: Awaitable[_T]) -> _T | None:
         try:
             return await call
         except IbisError as err:
             _LOGGER.debug("Hämtning misslyckades: %s", type(err).__name__)
             return None
+
+    async def _update_lineups(self, matches: list[Match], now: datetime) -> None:
+        """Kontrollera laguppställningen inom tre dygn före lagets matcher.
+
+        En påminnelse (lineup_missing) skickas en gång per match om inga
+        spelare är inlagda. När spelare finns hämtas den inte igen förrän
+        matchen startat; då hämtas den en sista gång för att visa den
+        uppställning som gäller. Fel loggas och ignoreras; nästa försök görs
+        vid nästa kontroll.
+        """
+        self._lineup_events = []
+        due = lineup_matches(matches, self.team_id, now)
+        started = started_lineup_matches(matches, self.team_id)
+        keep = {m.match_id for m in (*due, *started)}
+        self._lineup_final &= keep
+        self._lineups = {k: v for k, v in self._lineups.items() if k in keep}
+        self._lineup_checked = {
+            k: v for k, v in self._lineup_checked.items() if k in keep
+        }
+        self._lineup_warned &= keep
+        if self.team_id is None:
+            return
+        for match in due:
+            if self._lineups.get(match.match_id, 0) > 0:
+                continue
+            checked = self._lineup_checked.get(match.match_id)
+            if checked is not None and time.monotonic() - checked < LINEUP_RECHECK:
+                continue
+            try:
+                counts = await self.client.get_lineup_counts(match.match_id)
+            except IbisError as err:
+                _LOGGER.debug("Laguppställning kunde inte hämtas: %s", err)
+                continue
+            self._lineup_checked[match.match_id] = time.monotonic()
+            players = own_lineup_count(match, self.team_id, counts)
+            self._lineups[match.match_id] = players
+            _LOGGER.debug("Laguppställning %s: %d spelare", match.match_id, players)
+            # Inte vid första uppdateringen: då kommer påminnelsen vid nästa.
+            if (
+                players == 0
+                and self.data is not None
+                and match.match_id not in self._lineup_warned
+            ):
+                self._lineup_warned.add(match.match_id)
+                self._lineup_events.append(lineup_event(match))
+        for match in started:
+            if match.match_id in self._lineup_final:
+                continue
+            try:
+                counts = await self.client.get_lineup_counts(match.match_id)
+            except IbisError as err:
+                _LOGGER.debug("Laguppställning kunde inte hämtas: %s", err)
+                continue
+            self._lineup_final.add(match.match_id)
+            players = own_lineup_count(match, self.team_id, counts)
+            self._lineups[match.match_id] = players
+            _LOGGER.debug(
+                "Laguppställning vid start %s: %d spelare", match.match_id, players
+            )
 
     async def async_refresh_now(self, include_standings: bool = False) -> None:
         """Uppdatera direkt (tjänsten innebandy.refresh).
@@ -609,6 +702,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         changes = [replace(c, url=urls.get(c.match_id)) for c in changes]
         # Innebandy Play har egen länk (sändningen eller höjdpunkten).
         events += self._play_events
+        events += self._lineup_events
         self.new_events = tuple(events)
         self.new_changes = tuple(changes)
         # Eventbussen: samma händelse bara en gång, även om flera poster
