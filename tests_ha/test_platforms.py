@@ -518,10 +518,13 @@ async def test_avbruten_uppdatering_raknas_inte_som_fel(
     # Avbrottet kommer mitt i hämtningen (snabbpollning eller full hämtning).
     # Att avbrott från gather(..., return_exceptions=True) släpps igenom
     # testas i tests/test_exceptions.py.
+    # Integrationens egen uppdatering anropas direkt: HA:s async_refresh()
+    # hanterar själv avbrott, så det vi testar är att _async_update_data
+    # släpper igenom CancelledError i stället för att göra UpdateFailed av det.
     mock_api["get_team_matches"].side_effect = asyncio.CancelledError
     mock_api["get_competition_matches"].side_effect = asyncio.CancelledError
     with pytest.raises(asyncio.CancelledError):
-        await coordinator.async_refresh()
+        await coordinator._async_update_data()
     assert coordinator.last_update_success
 
     mock_api["get_team_matches"].side_effect = None
