@@ -111,7 +111,6 @@ async def test_omladdning_stanger_inte_delad_session(
 
     assert await hass.config_entries.async_unload(venue.entry_id)
     assert await hass.config_entries.async_unload(team.entry_id)
-    await hass.async_block_till_done()  # sessionen stängs asynkront med close()
     assert session.closed
 
 
@@ -517,7 +516,9 @@ async def test_avbruten_uppdatering_raknas_inte_som_fel(
     await hass.async_block_till_done()
     coordinator = team.runtime_data.coordinator
 
+    # Under match hämtas bara tävlingens matcher (snabbpolling).
     mock_api["get_team_matches"].return_value = [replace(live, home_score=1)]
+    mock_api["get_competition_matches"].return_value = [replace(live, home_score=1)]
     mock_api["get_match_detail"].side_effect = asyncio.CancelledError
     with pytest.raises(asyncio.CancelledError):
         await coordinator.async_refresh()
@@ -542,7 +543,9 @@ async def test_natverket_forsvinner_mitt_under_match(
     coordinator = team.runtime_data.coordinator
     live_interval = coordinator.update_interval
 
+    # Under match hämtas bara tävlingens matcher (snabbpolling).
     mock_api["get_team_matches"].side_effect = IbisConnectionError("nere")
+    mock_api["get_competition_matches"].side_effect = IbisConnectionError("nere")
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert not coordinator.last_update_success
@@ -551,7 +554,9 @@ async def test_natverket_forsvinner_mitt_under_match(
     assert coordinator.data.live_match is not None
 
     mock_api["get_team_matches"].side_effect = None
+    mock_api["get_competition_matches"].side_effect = None
     mock_api["get_team_matches"].return_value = [replace(live, home_score=3)]
+    mock_api["get_competition_matches"].return_value = [replace(live, home_score=3)]
     await coordinator.async_refresh()
     assert coordinator.last_update_success
     assert coordinator.data.live_match.home_score == 3
@@ -593,6 +598,6 @@ async def test_felaktig_hall_paverkar_inte_lag(
     assert team.state is ConfigEntryState.LOADED
     assert venue.state is ConfigEntryState.SETUP_RETRY
     assert team.runtime_data.coordinator.last_update_success
-    assert hass.states.get("sensor.testlag_a_p2014b_nasta_match") is not None
+    assert hass.states.get("sensor.testlag_a_p2014b_next_match") is not None
     # Den delade klienten lever kvar för laget.
     assert hass.data[DATA_SHARED].entry_ids == {team.entry_id}

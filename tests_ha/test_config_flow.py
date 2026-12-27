@@ -285,7 +285,6 @@ async def test_flodet_stanger_sin_session(
 
     hass.config_entries.flow.async_abort(flow_id)
     assert flow._session is None
-    await hass.async_block_till_done()
     assert session.closed
 
 

@@ -7,7 +7,6 @@
 - Avbrutna uppdateringar räknas inte längre som API-fel
 - Ett avbrutet anrop startar inte ett dubbelt anrop; svaret cachas av den uppgift som gjorde det
 - Tokenförnyelse delas: samtidiga 401:or ger en förnyelse, och ett avbrutet anrop avbryter inte förnyelsen för de andra
-- Sessioner stängs med `close()` i stället för `detach()`
 - Påminnelse om laguppställning: eventet `lineup_missing` tre dygn före lagets match om inga spelare är inlagda (kontroll var 6:e timme), attributen `lineup_players`/`lineup_registered` på Nästa match, och en sista hämtning när matchen startat (visas på Pågående match)
 - Nya exempel `notis_laguppstallning.yaml` och testskriptet `test_notis_laguppstallning.yaml`
 

@@ -63,11 +63,10 @@ def async_get_shared(hass: HomeAssistant, entry_id: str) -> SharedClient:
             IbisApiClient(session, IbisAuth(session)), session, PlayClient(session)
         )
 
-        async def _on_close(_event: Event) -> None:
+        @callback
+        def _on_close(_event: Event) -> None:
             created.unsub_close = None
-            if hass.data.get(DATA_SHARED) is created:
-                hass.data.pop(DATA_SHARED, None)
-            await created.session.close()
+            _async_close(hass)
 
         created.unsub_close = hass.bus.async_listen_once(
             EVENT_HOMEASSISTANT_CLOSE, _on_close
@@ -92,12 +91,14 @@ def async_release_shared_client(hass: HomeAssistant, entry_id: str) -> None:
 
 @callback
 def _async_close(hass: HomeAssistant) -> None:
-    """Ta bort den delade klienten och stäng sessionen.
+    """Ta bort den delade klienten och koppla loss sessionen.
 
-    Klienten tas bort direkt (en omladdning får då en ny session), och
-    sessionen stängs asynkront med close(). Den bygger på Home Assistants
-    gemensamma connector, som inte ägs av sessionen och därför lämnas öppen
-    för andra integrationer; close() släpper bara sessionens egna resurser.
+    Sessionen kommer från async_create_clientsession och bygger på Home
+    Assistants gemensamma connector, som andra integrationer också använder.
+    HA blockerar därför close() på sådana sessioner (det loggar bara en
+    varning) och kopplar själv loss dem med detach() vid avstängning. Vi gör
+    likadant: detach() är synkron, stänger inte den gemensamma connectorn och
+    lämnar inga egna resurser kvar.
     """
     shared = hass.data.pop(DATA_SHARED, None)
     if shared is None:
@@ -105,8 +106,7 @@ def _async_close(hass: HomeAssistant) -> None:
     if shared.unsub_close is not None:
         shared.unsub_close()
         shared.unsub_close = None
-    if not shared.session.closed:
-        hass.async_create_task(shared.session.close(), "innebandy: stäng delad session")
+    shared.session.detach()
 
 
 HANDSHAKE_ISSUE: Final = "handshake_failed"

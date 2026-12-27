@@ -105,10 +105,9 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_remove(self) -> None:
         """Flödet är klart eller avbrutet: stäng sessionen."""
         if self._session is not None:
-            if not self._session.closed:
-                self.hass.async_create_task(
-                    self._session.close(), "innebandy: stäng flödets session"
-                )
+            # detach(), inte close(): HA blockerar close() på sessioner från
+            # async_create_clientsession (de delar HA:s connector).
+            self._session.detach()
             self._session = None
         self._client = None
 
@@ -480,9 +479,8 @@ class InnebandyOptionsFlow(OptionsFlow):
     def async_remove(self) -> None:
         """Flödet är klart eller avbrutet: stäng sessionen."""
         if self._session is not None:
-            if not self._session.closed:
-                self.hass.async_create_task(
-                    self._session.close(), "innebandy: stäng flödets session"
-                )
+            # detach(), inte close(): HA blockerar close() på sessioner från
+            # async_create_clientsession (de delar HA:s connector).
+            self._session.detach()
             self._session = None
         self._client = None
