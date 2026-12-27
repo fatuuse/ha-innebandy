@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeAlias
 
 from homeassistant.config_entries import ConfigEntry
 
@@ -18,4 +17,4 @@ class IbisRuntimeData:
     coordinator: IbisCoordinator | PlayerCoordinator
 
 
-InnebandyConfigEntry: TypeAlias = ConfigEntry[IbisRuntimeData]
+type InnebandyConfigEntry = ConfigEntry[IbisRuntimeData]

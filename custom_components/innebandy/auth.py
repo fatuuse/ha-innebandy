@@ -50,6 +50,13 @@ def token_expiry(token: str, now: datetime) -> datetime:
     return exp
 
 
+def _consume_exception(task: asyncio.Future[None]) -> None:
+    """Hämta ut felet ur förnyelsen även om alla väntande avbrutits, så att
+    asyncio inte varnar för ett fel som aldrig lästs."""
+    if not task.cancelled():
+        task.exception()
+
+
 class IbisAuth:
     """Hanterar startkit + handshake, token-förnyelse och signering."""
 
@@ -62,7 +69,12 @@ class IbisAuth:
         # Misslyckade handshakes i följd; 0 efter en lyckad.
         self.handshake_failures: int = 0
         # Klienten delas mellan config entries: bara en förnyelse åt gången.
-        self._lock = asyncio.Lock()
+        # Förnyelsen körs som en egen uppgift som alla väntar på, så att en
+        # anropare som avbryts inte avbryter förnyelsen för de andra.
+        self._refresh_task: asyncio.Future[None] | None = None
+        # Räknas upp för varje nytt token. Ett anrop som fått 401 med ett
+        # äldre token behöver inte förnya igen (någon annan har redan gjort det).
+        self.generation: int = 0
 
     @property
     def token_expires_at(self) -> datetime | None:
@@ -94,17 +106,30 @@ class IbisAuth:
         för att hämta var sitt token.
         """
         if not self._token_valid():
-            async with self._lock:
-                if not self._token_valid():
-                    await self._refresh()
+            await self._shared_refresh()
         if self._token is None:
             raise IbisAuthError("inget token efter startkit")
         return self._token
 
-    async def refresh(self) -> None:
-        """Tvinga fram nytt token + handshake (t.ex. vid signature_refresh)."""
-        async with self._lock:
-            await self._refresh()
+    async def refresh(self, stale_generation: int | None = None) -> None:
+        """Tvinga fram nytt token + handshake (t.ex. vid 401).
+
+        Med stale_generation (generationen anropet signerades med) görs
+        ingen ny förnyelse om token redan bytts sedan dess; tio samtidiga
+        401:or ger alltså en förnyelse, inte tio.
+        """
+        if stale_generation is not None and stale_generation != self.generation:
+            return
+        await self._shared_refresh()
+
+    async def _shared_refresh(self) -> None:
+        """Starta en förnyelse eller vänta på den som redan pågår."""
+        task = self._refresh_task
+        if task is None or task.done():
+            task = asyncio.ensure_future(self._refresh())
+            task.add_done_callback(_consume_exception)
+            self._refresh_task = task
+        await asyncio.shield(task)
 
     async def _refresh(self) -> None:
         try:
@@ -112,15 +137,19 @@ class IbisAuth:
                 if not resp.ok:
                     body = await resp.text()
                     _LOGGER.debug("startkit HTTP %d: %s", resp.status, body[:200])
-                    raise IbisAuthError(f"startkit HTTP {resp.status}")
-                data = await resp.json()
-            self._token = data["accessToken"]
+                    raise IbisAuthError(f"startkit HTTP {resp.status}", resp.status)
+                data = await resp.json(content_type=None)
+            token = data["accessToken"]
+            if not isinstance(token, str) or not token:
+                raise TypeError("accessToken")
         except (aiohttp.ClientError, TimeoutError) as err:
             raise IbisConnectionError(str(err)) from err
-        except (KeyError, TypeError) as err:
+        except (KeyError, TypeError, ValueError) as err:
             raise IbisAuthError("startkit saknar accessToken") from err
 
-        self._expires_at = token_expiry(self._token, datetime.now(UTC))
+        self._token = token
+        self.generation += 1
+        self._expires_at = token_expiry(token, datetime.now(UTC))
         _LOGGER.debug(
             "Nytt token hämtat (giltigt till %s)", self._expires_at.isoformat()
         )

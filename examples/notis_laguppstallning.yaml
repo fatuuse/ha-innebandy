@@ -1,0 +1,29 @@
+# Påminnelse tre dygn före lagets match om inga spelare är inlagda i
+# laguppställningen. Integrationen kontrollerar uppställningen från 72 timmar
+# före avspark och skickar eventet lineup_missing en gång per match.
+#
+# Attributen lineup_players och lineup_registered på sensorn Nästa match visar
+# läget (från tre dygn före matchen; Pågående match visar uppställningen vid start).
+# Byt notify.mobile_app_min_telefon mot din notistjänst. Testa notisen med
+# skriptet i test_notis_laguppstallning.yaml.
+alias: Innebandy – laguppställning saknas
+mode: queued
+triggers:
+  - trigger: event
+    event_type: innebandy_match_event
+    event_data:
+      type: lineup_missing
+actions:
+  - action: notify.mobile_app_min_telefon
+    data:
+      title: "📋 Laguppställning saknas – {{ trigger.event.data.name }}"
+      message: >-
+        Inga spelare är inlagda till {{ trigger.event.data.match }}
+        {%- if trigger.event.data.time %},
+        {{ as_local(as_datetime(trigger.event.data.time)).strftime('%a %d/%m %H:%M') }}
+        {%- endif %}.
+      data:
+        actions:
+          - action: URI
+            title: Öppna match
+            uri: "{{ trigger.event.data.url }}"

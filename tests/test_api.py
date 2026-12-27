@@ -27,10 +27,13 @@ from custom_components.innebandy.signing import sign_message
 
 
 class FakeResponse:
-    def __init__(self, status: int, body: Any) -> None:
+    def __init__(
+        self, status: int, body: Any, headers: dict[str, str] | None = None
+    ) -> None:
         self._body = body
         self.status = status
         self.ok = status < 400
+        self.headers = headers or {}
 
     async def text(self) -> str:
         if isinstance(self._body, str):
@@ -44,32 +47,50 @@ class FakeResponse:
 
 
 class FakeContext:
-    def __init__(self, response: FakeResponse) -> None:
+    def __init__(self, response: FakeResponse, session: FakeSession) -> None:
         self._response = response
+        self._session = session
 
     async def __aenter__(self) -> FakeResponse:
+        session = self._session
+        session.active += 1
+        session.max_active = max(session.max_active, session.active)
+        try:
+            if session.delay:
+                await asyncio.sleep(session.delay)
+        except BaseException:
+            session.active -= 1
+            raise
         return self._response
 
     async def __aexit__(self, *exc) -> None:
-        return None
+        self._session.active -= 1
 
 
 class FakeSession:
-    """Fejkad aiohttp.ClientSession – spelar in anrop, svarar per URL-prefix."""
+    """Fejkad aiohttp.ClientSession – spelar in anrop, svarar per URL-prefix.
 
-    def __init__(self, routes: dict[str, list[Any]]) -> None:
+    Ett svar är (status, body) eller (status, body, headers). Med delay tar
+    varje anrop så många sekunder, och max_active visar hur många som som
+    mest pågick samtidigt.
+    """
+
+    def __init__(self, routes: dict[str, list[Any]], delay: float = 0) -> None:
         # routes: URL-prefix -> lista av svar (i turordning; sista upprepas)
         self._routes = routes
         self.calls: list[dict[str, Any]] = []
+        self.delay = delay
+        self.active = 0
+        self.max_active = 0
 
-    def request(self, method: str, url: str, headers=None, data=None):
+    def request(self, method: str, url: str, headers=None, data=None, **_kwargs):
         self.calls.append(
             {"method": method, "url": url, "headers": dict(headers or {}), "data": data}
         )
         for prefix, responses in self._routes.items():
             if url.startswith(prefix):
-                status, body = responses.pop(0) if len(responses) > 1 else responses[0]
-                return FakeContext(FakeResponse(status, body))
+                answer = responses.pop(0) if len(responses) > 1 else responses[0]
+                return FakeContext(FakeResponse(*answer), self)
         raise AssertionError(f"oväntad URL: {url}")
 
     def get(self, url: str, **kwargs):
@@ -89,7 +110,7 @@ def make_client(session: FakeSession) -> IbisApiClient:
 
 
 def route(base: str, *responses) -> dict[str, list[Any]]:
-    return {f"{API_BASE}{base}": [(s, b) for s, b in responses]}
+    return {f"{API_BASE}{base}": list(responses)}
 
 
 # ------------------------------------------------------------ URL-kodning
@@ -331,7 +352,7 @@ def test_venue_matches_404_ger_fel_inte_tom_lista():
 
 
 class RaisingSession(FakeSession):
-    def request(self, method: str, url: str, headers=None, data=None):
+    def request(self, method: str, url: str, headers=None, data=None, **_kwargs):
         self.calls.append({"method": method, "url": url})
         raise TimeoutError
 
@@ -748,3 +769,211 @@ def test_handshake_fel_raknas_och_nollstalls():
     assert auth.handshake_failures == 2
     asyncio.run(auth.refresh())
     assert auth.handshake_failures == 0
+
+
+# ------------------------------------------- parallellitet och avbrott
+
+
+def _calls_to(session: FakeSession, part: str) -> int:
+    return sum(part in c["url"] for c in session.calls)
+
+
+def test_hogst_fyra_samtidiga_anrop():
+    session = FakeSession(
+        route("/public/venues/", (200, {"Name": "Hallen"})), delay=0.02
+    )
+    client = make_client(session)
+
+    async def run() -> None:
+        await asyncio.gather(*(client.validate_venue(i) for i in range(12)))
+
+    asyncio.run(run())
+    assert len(session.calls) == 12
+    assert session.max_active == api_module.MAX_CONCURRENT_REQUESTS
+
+
+def test_429_vantar_retry_after(monkeypatch):
+    delays: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        delays.append(seconds)
+
+    monkeypatch.setattr(api_module.asyncio, "sleep", fake_sleep)
+    session = FakeSession(
+        route(
+            "/public/venues/222222",
+            (429, "för många", {"Retry-After": "3"}),
+            (429, "för många", {"Retry-After": "3600"}),
+            (200, {"Name": "Hallen"}),
+        )
+    )
+    client = make_client(session)
+
+    assert asyncio.run(client.validate_venue(222222)) == "Hallen"
+    # Retry-After följs, men längre väntan än MAX_RETRY_AFTER kortas.
+    assert delays == [3.0, float(api_module.MAX_RETRY_AFTER)]
+
+
+def test_429_ger_upp_och_ar_tillfalligt(monkeypatch):
+    monkeypatch.setattr(api_module, "TRANSIENT_BACKOFF", 0)
+    session = FakeSession(route("/public/venues/222222", (429, "för många")))
+    client = make_client(session)
+
+    with pytest.raises(IbisApiError) as exc:
+        asyncio.run(client.validate_venue(222222))
+    assert exc.value.status == 429
+    assert exc.value.transient
+    assert len(session.calls) == 1 + api_module.TRANSIENT_RETRIES
+
+
+def test_avbruten_vantare_startar_inget_nytt_anrop():
+    session = FakeSession(
+        route("/public/venues/222222", (200, {"Name": "Hallen"})), delay=0.05
+    )
+    client = make_client(session)
+
+    async def run() -> str | None:
+        first = asyncio.ensure_future(client.validate_venue(222222))
+        await asyncio.sleep(0.01)
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        # Anropet pågår fortfarande: nästa anropare väntar på det.
+        second = await client.validate_venue(222222)
+        # Och svaret cachades av uppgiften själv.
+        third = await client.validate_venue(222222)
+        assert third == second
+        return second
+
+    assert asyncio.run(run()) == "Hallen"
+    assert len(session.calls) == 1
+    assert client._inflight == {}
+
+
+def test_fel_nar_alla_vantare_avbrutits_rensas_utan_varning():
+    session = FakeSession(route("/public/venues/222222", (400, "fel")), delay=0.02)
+    client = make_client(session)
+
+    async def run() -> None:
+        task = asyncio.ensure_future(client.validate_venue(222222))
+        await asyncio.sleep(0.005)
+        task.cancel()
+        await asyncio.sleep(0.05)  # HTTP-uppgiften blir klar med fel
+
+    asyncio.run(run())
+    assert client._inflight == {}
+    assert client._cache == {}
+
+
+def test_inflight_tas_bara_bort_for_samma_uppgift():
+    client = make_client(FakeSession({}))
+
+    async def run() -> None:
+        loop = asyncio.get_running_loop()
+        old: asyncio.Future[Any] = loop.create_future()
+        new: asyncio.Future[Any] = loop.create_future()
+        client._inflight["u"] = new
+        old.set_result({"x": 1})
+        client._finish_get("u", old)
+        assert client._inflight["u"] is new
+
+    asyncio.run(run())
+
+
+# ------------------------------------------------ samtidiga förnyelser
+
+
+def _auth_routes(**extra: list[Any]) -> dict[str, list[Any]]:
+    return {
+        **route("/auth/startkit", (200, {"accessToken": "ny-token"})),
+        **route("/auth/handshake", (200, {"ss": "ss-key2", "st": 0, "vf": False})),
+        **extra,
+    }
+
+
+def test_samtidiga_401_ger_en_fornyelse():
+    session = FakeSession(
+        _auth_routes(
+            **{
+                f"{API_BASE}/public/venues/{i}": [
+                    (401, '{"Error":"signature_refresh"}'),
+                    (200, {"Name": f"Hall {i}"}),
+                ]
+                for i in range(5)
+            }
+        ),
+        delay=0.01,
+    )
+    client = make_client(session)
+
+    async def run() -> list[str | None]:
+        return list(await asyncio.gather(*(client.validate_venue(i) for i in range(5))))
+
+    assert asyncio.run(run()) == [f"Hall {i}" for i in range(5)]
+    assert _calls_to(session, "/auth/startkit") == 1
+    assert client.auth.generation == 1
+
+
+def test_samtidiga_ensure_token_hamtar_ett_token():
+    session = FakeSession(_auth_routes(), delay=0.01)
+    auth = IbisAuth(session)
+
+    async def run() -> None:
+        await asyncio.gather(*(auth.ensure_token() for _ in range(8)))
+
+    asyncio.run(run())
+    assert _calls_to(session, "/auth/startkit") == 1
+
+
+def test_avbruten_fornyare_avbryter_inte_de_andra():
+    session = FakeSession(_auth_routes(), delay=0.02)
+    auth = IbisAuth(session)
+
+    async def run() -> str:
+        first = asyncio.ensure_future(auth.ensure_token())
+        second = asyncio.ensure_future(auth.ensure_token())
+        await asyncio.sleep(0.005)
+        first.cancel()
+        token = await second
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        return token
+
+    assert asyncio.run(run()) == "ny-token"
+    assert _calls_to(session, "/auth/startkit") == 1
+
+
+def test_misslyckad_fornyelse_ger_alla_felet_och_nasta_forsok_gors():
+    session = FakeSession(
+        {
+            **route(
+                "/auth/startkit",
+                (503, "nere"),
+                (200, {"accessToken": "ny-token"}),
+            ),
+            **route("/auth/handshake", (200, {"ss": "ss-key2", "st": 0, "vf": False})),
+        },
+        delay=0.01,
+    )
+    auth = IbisAuth(session)
+
+    async def run() -> list[BaseException | str]:
+        return list(
+            await asyncio.gather(
+                *(auth.ensure_token() for _ in range(3)), return_exceptions=True
+            )
+        )
+
+    results = asyncio.run(run())
+    assert all(isinstance(r, IbisAuthError) and r.transient for r in results)
+    assert _calls_to(session, "/auth/startkit") == 1
+    assert asyncio.run(auth.ensure_token()) == "ny-token"
+
+
+def test_gammal_generation_fornyar_inte_igen():
+    session = FakeSession(_auth_routes())
+    auth = IbisAuth(session)
+    asyncio.run(auth.refresh())
+    assert auth.generation == 1
+    asyncio.run(auth.refresh(stale_generation=0))
+    assert _calls_to(session, "/auth/startkit") == 1

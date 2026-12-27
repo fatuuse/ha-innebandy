@@ -285,6 +285,7 @@ async def test_flodet_stanger_sin_session(
 
     hass.config_entries.flow.async_abort(flow_id)
     assert flow._session is None
+    assert session.closed
 
 
 async def test_options_innebandy_play_hittar_kanalen(

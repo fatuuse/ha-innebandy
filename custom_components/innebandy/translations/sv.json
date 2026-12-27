@@ -116,6 +116,9 @@
     },
     "entry_not_loaded": {
       "message": "{name} är inte laddad."
+    },
+    "api_unavailable": {
+      "message": "Innebandy-API:et är tillfälligt otillgängligt (HTTP {status}). Försöker igen om några minuter."
     }
   },
   "entity": {
@@ -194,7 +197,8 @@
               "match_ended": "Slutsignal",
               "match_changed": "Matchändring",
               "broadcast_started": "Sändning startad",
-              "highlight": "Höjdpunkt"
+              "highlight": "Höjdpunkt",
+              "lineup_missing": "Laguppställning saknas"
             }
           }
         }

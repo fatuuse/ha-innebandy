@@ -7,6 +7,8 @@
 | `slutsignal_och_mal.yaml` | Notis vid slutsignal, blinka lampa vid mål |
 | `dashboard_kort.yaml` | Dashboardkort: nästa och pågående match, senaste resultat, tabell och uppdateringsknapp |
 | `notis_alla_lag.yaml` | Notis för alla lag och hallar: avspark, mål, assist, utvisning, periodpaus, slutsignal, matchändring |
+| `notis_laguppstallning.yaml` | Notis tre dygn före lagets match om inga spelare är inlagda, med knapp till matchen |
+| `test_notis_laguppstallning.yaml` | Skript som skickar ett påhittat `lineup_missing`-event för att testa notisen |
 | `notis_handelseentitet.yaml` | Mål och slutsignal via händelseentiteterna (går även att bygga i automationsredigeraren) |
 | `matchandring.yaml` | Notis när en match flyttas, byter hall, ställs in eller skjuts upp |
 | `upplasning_hogtalare.yaml` | Läser upp avspark, mål med assist, utvisning och slutsignal i en högtalare |

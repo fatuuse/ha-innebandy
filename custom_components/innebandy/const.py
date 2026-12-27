@@ -46,6 +46,12 @@ PLAY_BASE: Final = "https://play.innebandy.se"
 PLAY_ROOT_CHANNEL: Final = "innebandyplay"
 # Kring och under match kontrolleras sändningar högst så här ofta.
 PLAY_LIVE_INTERVAL: Final = 5 * 60
+
+# Påminnelse om laguppställning: kontrolleras från LINEUP_WARNING före
+# avspark, var LINEUP_RECHECK:e sekund tills spelare finns inlagda, och en
+# gång till när matchen startat (senaste uppställningen).
+LINEUP_WARNING: Final = 72 * 3600
+LINEUP_RECHECK: Final = 6 * 3600
 LIVE_INTERVAL_OPTIONS: Final = (30, 60, 120)
 
 CONF_TYPE: Final = "type"
@@ -165,6 +171,7 @@ class EventType(StrEnum):
     MATCH_ENDED = "match_ended"
     BROADCAST_STARTED = "broadcast_started"
     HIGHLIGHT = "highlight"
+    LINEUP_MISSING = "lineup_missing"
 
 
 class ChangeType(StrEnum):

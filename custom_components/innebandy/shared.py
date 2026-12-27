@@ -23,12 +23,15 @@ from homeassistant.const import EVENT_HOMEASSISTANT_CLOSE
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util.hass_dict import HassKey
 
 from .api import IbisApiClient
 from .auth import HANDSHAKE_FAILURE_THRESHOLD, IbisAuth
 from .const import DOMAIN
 from .dedupe import EventDeduplicator
+from .exceptions import IbisApiError, IbisAuthError, IbisError
+from .play import PlayClient
 
 
 @dataclass
@@ -37,6 +40,7 @@ class SharedClient:
 
     client: IbisApiClient
     session: aiohttp.ClientSession
+    play: PlayClient
     entry_ids: set[str] = field(default_factory=set)
     # Gemensamt filter: samma händelse skickas bara en gång på eventbussen.
     dedupe: EventDeduplicator = field(default_factory=EventDeduplicator)
@@ -55,7 +59,9 @@ def async_get_shared(hass: HomeAssistant, entry_id: str) -> SharedClient:
         shared = None
     if shared is None:
         session = async_create_clientsession(hass, auto_cleanup=False)
-        created = SharedClient(IbisApiClient(session, IbisAuth(session)), session)
+        created = SharedClient(
+            IbisApiClient(session, IbisAuth(session)), session, PlayClient(session)
+        )
 
         @callback
         def _on_close(_event: Event) -> None:
@@ -85,15 +91,21 @@ def async_release_shared_client(hass: HomeAssistant, entry_id: str) -> None:
 
 @callback
 def _async_close(hass: HomeAssistant) -> None:
-    """Ta bort den delade klienten och stäng sessionen."""
+    """Ta bort den delade klienten och koppla loss sessionen.
+
+    Sessionen kommer från async_create_clientsession och bygger på Home
+    Assistants gemensamma connector, som andra integrationer också använder.
+    HA blockerar därför close() på sådana sessioner (det loggar bara en
+    varning) och kopplar själv loss dem med detach() vid avstängning. Vi gör
+    likadant: detach() är synkron, stänger inte den gemensamma connectorn och
+    lämnar inga egna resurser kvar.
+    """
     shared = hass.data.pop(DATA_SHARED, None)
     if shared is None:
         return
     if shared.unsub_close is not None:
         shared.unsub_close()
         shared.unsub_close = None
-    # detach() är synkron och är det Home Assistant själv använder vid
-    # avstängning; inga anrop pågår när sista posten laddats ur.
     shared.session.detach()
 
 
@@ -117,3 +129,21 @@ def sync_handshake_issue(hass: HomeAssistant, auth: IbisAuth) -> None:
         )
     elif auth.handshake_failures == 0:
         ir.async_delete_issue(hass, DOMAIN, HANDSHAKE_ISSUE)
+
+
+def update_failed(err: IbisError) -> UpdateFailed:
+    """Översatt UpdateFailed för ett fel från API-lagret.
+
+    Tillfälliga HTTP-fel (429/5xx) får ett eget meddelande, så att det syns
+    att integrationen försöker igen av sig själv.
+    """
+    if isinstance(err, IbisApiError):
+        key = "api_unavailable" if err.transient else "api_error"
+        return UpdateFailed(
+            translation_domain=DOMAIN,
+            translation_key=key,
+            translation_placeholders={"status": str(err.status)},
+        )
+    if isinstance(err, IbisAuthError):
+        return UpdateFailed(translation_domain=DOMAIN, translation_key="auth_error")
+    return UpdateFailed(translation_domain=DOMAIN, translation_key="connection_error")

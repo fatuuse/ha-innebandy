@@ -34,6 +34,7 @@ from .models import (
     TeamInfo,
 )
 from .parsing import (
+    parse_lineup_counts,
     parse_match_detail,
     parse_matches,
     parse_player,
@@ -49,9 +50,20 @@ _LOGGER = logging.getLogger(__name__)
 # Ett vanligt efternamn ger hundratals träffar; listan i config flow begränsas.
 MAX_PLAYER_RESULTS: Final = 50
 
-TRANSIENT_STATUSES: Final = (502, 503, 504)
+# Statusar som försöks igen direkt i klienten. 500 är oftast ett fel i
+# API:et som inte går över på en halv sekund; det räknas som tillfälligt
+# (coordinatorn försöker snart igen) men görs inte om här.
+RETRY_STATUSES: Final = frozenset({408, 429, 502, 503, 504})
 TRANSIENT_RETRIES: Final = 3
 TRANSIENT_BACKOFF: Final = 0.5
+# Längsta väntan som respekteras från Retry-After (sekunder); längre värden
+# kortas till detta.
+MAX_RETRY_AFTER: Final = 30
+# Högst så många samtidiga HTTP-anrop mot API:et, för alla poster
+# tillsammans (klienten delas). Många hallar och lag som uppdateras samtidigt
+# köar då i stället för att skicka allt på en gång.
+MAX_CONCURRENT_REQUESTS: Final = 4
+REQUEST_TIMEOUT: Final = aiohttp.ClientTimeout(total=30)
 # GET-svar återanvänds så här länge (sekunder). Flera config entries som
 # frågar efter samma sak samtidigt (t.ex. samma match eller tävling) gör då
 # bara ett anrop. Kortare än det kortaste live-intervallet.
@@ -146,6 +158,17 @@ def _log_team_fields(raw_matches: list[Any], logged: set[str]) -> None:
     )
 
 
+def _retry_after(value: str | None) -> float | None:
+    """Sekunder ur Retry-After (bara sekundformen), högst MAX_RETRY_AFTER."""
+    if not value:
+        return None
+    try:
+        seconds = float(value)
+    except ValueError:
+        return None
+    return min(max(seconds, 0.0), MAX_RETRY_AFTER)
+
+
 def _require_list(data: Any, what: str) -> list[Any]:
     """API:et ska svara med en lista. Annan form ger fel i stället för att
     tyst bli en tom lista (som annars kan ta bort alla matcher)."""
@@ -176,6 +199,7 @@ class IbisApiClient:
         self._logged_season: int | None = None
         self._logged_matches: set[int] = set()
         self._inflight: dict[str, asyncio.Future[Any]] = {}
+        self._limit = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
         self._teams: dict[tuple[int, int], tuple[float, TeamInfo]] = {}
 
     @property
@@ -206,8 +230,12 @@ class IbisApiClient:
         *,
         body: dict[str, Any] | None = None,
     ) -> Any:
-        """Förnyar token + handshake en gång vid 401 och
-        försöker igen med backoff vid tillfälliga fel (502/503/504).
+        """Förnyar token + handshake en gång vid 401 och försöker igen
+        med backoff vid tillfälliga fel (408/429/502/503/504, Retry-After
+        respekteras).
+
+        Bara själva HTTP-anropet räknas mot MAX_CONCURRENT_REQUESTS; väntan
+        (backoff) och tokenförnyelse håller inte en plats i kön.
 
         Förnyelsen och omförsöken räknas var för sig, så en förnyelse tar
         inte ett av omförsöken vid tillfälliga fel.
@@ -220,80 +248,100 @@ class IbisApiClient:
         refreshed = False
         retries = 0
         while True:
-            headers = self._auth.signed_headers(method, path, body_str)
-            if body_str:
-                headers["Content-Type"] = "application/json"
-            started = time.monotonic()
-            self.stats.requests += 1
-            if (counter := _REQUEST_COUNTER.get()) is not None:
-                counter[0] += 1
-            async with self._session.request(
-                method, url, headers=headers, data=body_str.encode("utf-8") or None
-            ) as resp:
-                duration_ms = int((time.monotonic() - started) * 1000)
-                self.stats.last_status = resp.status
-                self.stats.last_duration_ms = duration_ms
+            async with self._limit:
+                result = await self._send(method, url, path, body_str)
+            status, payload, retry_after, generation = result
+            if status == 401 and not refreshed:
+                # Statuskoden räcker: oavsett hur API:et formulerar felet
+                # (signature_refresh, utgånget token …) är botemedlet ett
+                # nytt token + handshake, och det görs bara en gång. Har ett
+                # annat anrop redan förnyat sedan detta signerades görs inget.
+                self.stats.signature_refreshes += 1
                 _LOGGER.debug(
-                    "%s %s -> HTTP %d (%d ms, signerad=%s)",
-                    method,
-                    path,
-                    resp.status,
-                    duration_ms,
-                    "X-Signature" in headers,
+                    "HTTP 401 (%s) – förnyar token",
+                    _error_code(payload) or "okänd orsak",
                 )
-                if resp.status == 404:
-                    return None
-                if resp.status == 401 and not refreshed:
-                    # Statuskoden räcker: oavsett hur API:et formulerar felet
-                    # (signature_refresh, utgånget token …) är botemedlet ett
-                    # nytt token + handshake, och det görs bara en gång.
-                    self.stats.signature_refreshes += 1
-                    _LOGGER.debug(
-                        "HTTP 401 (%s) – förnyar token",
-                        _error_code(await resp.text()) or "okänd orsak",
-                    )
-                    await self._auth.refresh()
-                    refreshed = True
-                    continue
-                if resp.status in TRANSIENT_STATUSES and retries < TRANSIENT_RETRIES:
-                    delay = TRANSIENT_BACKOFF * (2**retries)
-                    retries += 1
-                    self.stats.retries += 1
-                    _LOGGER.debug(
-                        "HTTP %d för %s – försök %d om %.1fs",
-                        resp.status,
-                        path,
-                        retries + 1,
-                        delay,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                if not resp.ok:
-                    text = await resp.text()
-                    self.stats.errors += 1
-                    self.stats.last_error = f"HTTP {resp.status}"
-                    _LOGGER.debug("HTTP %d för %s: %s", resp.status, path, text[:200])
-                    raise IbisApiError(resp.status, text)
-                try:
-                    # content_type=None: en proxy kan svara 200 med HTML
-                    # eller fel Content-Type; det ska inte bli ett krasch.
-                    return await resp.json(content_type=None)
-                except ValueError:
-                    if retries < TRANSIENT_RETRIES:
-                        delay = TRANSIENT_BACKOFF * (2**retries)
-                        retries += 1
-                        self.stats.retries += 1
-                        _LOGGER.debug(
-                            "Ogiltig JSON för %s – försök %d om %.1fs",
-                            path,
-                            retries + 1,
-                            delay,
-                        )
-                        await asyncio.sleep(delay)
-                        continue
-                    self.stats.errors += 1
-                    self.stats.last_error = "ogiltig JSON"
-                    raise IbisApiError(resp.status, "ogiltig JSON") from None
+                await self._auth.refresh(generation)
+                refreshed = True
+                continue
+            if status == 404:
+                return None
+            retryable = status == 0 or status in RETRY_STATUSES
+            if retryable and retries < TRANSIENT_RETRIES:
+                delay = TRANSIENT_BACKOFF * (2**retries)
+                if retry_after is not None:
+                    delay = max(delay, retry_after)
+                retries += 1
+                self.stats.retries += 1
+                _LOGGER.debug(
+                    "%s för %s – försök %d om %.1fs",
+                    "Ogiltig JSON" if status == 0 else f"HTTP {status}",
+                    path,
+                    retries + 1,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+            if status == 0:
+                self.stats.errors += 1
+                self.stats.last_error = "ogiltig JSON"
+                raise IbisApiError(200, "ogiltig JSON")
+            if status >= 400:
+                self.stats.errors += 1
+                self.stats.last_error = f"HTTP {status}"
+                _LOGGER.debug("HTTP %d för %s: %s", status, path, str(payload)[:200])
+                raise IbisApiError(status, str(payload))
+            return payload
+
+    async def _send(
+        self, method: str, url: str, path: str, body_str: str
+    ) -> tuple[int, Any, float | None, int]:
+        """Ett HTTP-anrop. Ger (status, data, retry_after, generation).
+
+        status 0 betyder 200 med ogiltig JSON. Vid fel är data svarstexten.
+        generation är tokenets generation när anropet signerades.
+        """
+        generation = self._auth.generation
+        headers = self._auth.signed_headers(method, path, body_str)
+        if body_str:
+            headers["Content-Type"] = "application/json"
+        started = time.monotonic()
+        self.stats.requests += 1
+        if (counter := _REQUEST_COUNTER.get()) is not None:
+            counter[0] += 1
+        async with self._session.request(
+            method,
+            url,
+            headers=headers,
+            data=body_str.encode("utf-8") or None,
+            timeout=REQUEST_TIMEOUT,
+        ) as resp:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            self.stats.last_status = resp.status
+            self.stats.last_duration_ms = duration_ms
+            _LOGGER.debug(
+                "%s %s -> HTTP %d (%d ms, signerad=%s)",
+                method,
+                path,
+                resp.status,
+                duration_ms,
+                "X-Signature" in headers,
+            )
+            if resp.status == 404:
+                return 404, None, None, generation
+            if not resp.ok:
+                return (
+                    resp.status,
+                    await resp.text(),
+                    _retry_after(resp.headers.get("Retry-After")),
+                    generation,
+                )
+            try:
+                # content_type=None: en proxy kan svara 200 med HTML eller
+                # fel Content-Type; det ska inte bli ett krasch.
+                return resp.status, await resp.json(content_type=None), None, generation
+            except ValueError:
+                return 0, None, None, generation
 
     def _url_with_query(self, url: str, params: dict[str, str] | None = None) -> str:
         if not params:
@@ -314,21 +362,35 @@ class IbisApiClient:
         if cached and time.monotonic() - cached[0] < GET_CACHE_TTL:
             self.stats.cache_hits += 1
             return cached[1]
-        pending = self._inflight.get(full)
-        if pending is not None:
+        task = self._inflight.get(full)
+        if task is not None:
             self.stats.cache_hits += 1
-            return await asyncio.shield(pending)
-        task = asyncio.ensure_future(self._request("GET", full))
-        self._inflight[full] = task
-        try:
-            data = await asyncio.shield(task)
-        finally:
-            self._inflight.pop(full, None)
+        else:
+            task = asyncio.ensure_future(self._request("GET", full))
+            self._inflight[full] = task
+            task.add_done_callback(lambda done: self._finish_get(full, done))
+        # shield: en anropare som avbryts (t.ex. en omladdning) avbryter inte
+        # anropet för de andra som väntar på samma URL. Uppgiften själv
+        # cachar svaret och tar bort sig ur _inflight när den är klar, så ett
+        # nytt anrop under tiden väntar på den i stället för att starta ett
+        # till.
+        return await asyncio.shield(task)
+
+    def _finish_get(self, url: str, task: asyncio.Future[Any]) -> None:
+        """Klar GET: avregistrera (om det fortfarande är samma uppgift) och
+        cacha svaret. Fel läses ut så att asyncio inte varnar när alla
+        väntande avbrutits."""
+        if self._inflight.get(url) is task:
+            del self._inflight[url]
+        if task.cancelled():
+            return
+        if task.exception() is not None:
+            return
+        data = task.result()
         # 404 (None) cachas inte: ett nyss skapat lag eller en hall ska
         # hittas direkt, inte först när cachen gått ut.
         if data is not None:
-            self._store(full, data)
-        return data
+            self._store(url, data)
 
     def _store(self, url: str, data: Any) -> None:
         now = time.monotonic()
@@ -356,6 +418,11 @@ class IbisApiClient:
         data = await self._get(f"{API_BASE}/public/matches/{match_id}")
         self._log_event_fields(match_id, data)
         return parse_match_detail(data)
+
+    async def get_lineup_counts(self, match_id: int) -> tuple[int, int]:
+        """Antal inlagda spelare (hemma, borta) i matchens laguppställning."""
+        data = await self._get(f"{API_BASE}/public/matches/{match_id}/lineups")
+        return parse_lineup_counts(data)
 
     def _log_event_fields(self, match_id: int, data: Any) -> None:
         """Debug: fälten i matchens första händelse, en gång per match
