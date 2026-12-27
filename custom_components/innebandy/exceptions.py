@@ -65,7 +65,9 @@ def raise_if_cancelled(results: Iterable[object]) -> None:
 
     gather lämnar då tillbaka CancelledError (och andra BaseException som
     inte är Exception) som vanliga resultat. De ska inte behandlas som ett
-    API-fel utan avbryta uppdateringen.
+    API-fel utan avbryta uppdateringen. Efter anropet är varje kvarvarande
+    BaseException ett vanligt Exception, så `isinstance(r, BaseException)`
+    räcker (och ger mypy rätt typ för övriga resultat).
     """
     for result in results:
         if isinstance(result, BaseException) and not isinstance(result, Exception):

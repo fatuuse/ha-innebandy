@@ -489,7 +489,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         )
         raise_if_cancelled(results)
         for match, result in zip(due, results, strict=True):
-            if isinstance(result, Exception):
+            if isinstance(result, BaseException):
                 _LOGGER.debug("Matchdetaljer saknas: %s", type(result).__name__)
             else:
                 self._details[match.match_id] = result
@@ -532,7 +532,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         )
         raise_if_cancelled(tables)
         for table in tables:
-            if isinstance(table, Exception):
+            if isinstance(table, BaseException):
                 self._slow_failed = True
                 _LOGGER.debug("Tabell saknas: %s", type(table).__name__)
             elif table.rows:

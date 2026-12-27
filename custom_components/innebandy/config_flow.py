@@ -269,7 +269,7 @@ class InnebandyConfigFlow(ConfigFlow, domain=DOMAIN):
         self._match_counts = {
             venue_id: len(result)
             for venue_id, result in zip(ids, results, strict=True)
-            if not isinstance(result, Exception)
+            if not isinstance(result, BaseException)
         }
         self._results.sort(
             key=lambda r: -self._match_counts.get(int(r.get("ObjectID") or 0), -1)
