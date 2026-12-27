@@ -34,7 +34,6 @@ from custom_components.innebandy.exceptions import (
     IbisApiError,
     IbisConnectionError,
 )
-from custom_components.innebandy.models import MatchDetail
 from custom_components.innebandy.shared import DATA_SHARED
 
 from .conftest import make_match
@@ -516,16 +515,18 @@ async def test_avbruten_uppdatering_raknas_inte_som_fel(
     await hass.async_block_till_done()
     coordinator = team.runtime_data.coordinator
 
-    # Under match hämtas bara tävlingens matcher (snabbpolling).
-    mock_api["get_team_matches"].return_value = [replace(live, home_score=1)]
-    mock_api["get_competition_matches"].return_value = [replace(live, home_score=1)]
-    mock_api["get_match_detail"].side_effect = asyncio.CancelledError
+    # Avbrottet kommer mitt i hämtningen (snabbpollning eller full hämtning).
+    # Att avbrott från gather(..., return_exceptions=True) släpps igenom
+    # testas i tests/test_exceptions.py.
+    mock_api["get_team_matches"].side_effect = asyncio.CancelledError
+    mock_api["get_competition_matches"].side_effect = asyncio.CancelledError
     with pytest.raises(asyncio.CancelledError):
         await coordinator.async_refresh()
     assert coordinator.last_update_success
 
-    mock_api["get_match_detail"].side_effect = None
-    mock_api["get_match_detail"].return_value = MatchDetail()
+    mock_api["get_team_matches"].side_effect = None
+    mock_api["get_competition_matches"].side_effect = None
+    mock_api["get_competition_matches"].return_value = [live]
     await coordinator.async_refresh()
     assert coordinator.last_update_success
 
