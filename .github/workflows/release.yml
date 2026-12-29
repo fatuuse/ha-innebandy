@@ -92,3 +92,31 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           generate_release_notes: true
           files: ${{ steps.component_info.outputs.comp_dir }}/${{ steps.component_info.outputs.zip_name }}
+
+      - name: Extract release notes from CHANGELOG
+        id: notes
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          version = os.environ["RELEASE_TAG"].lstrip("v")
+          text = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              text,
+              re.MULTILINE | re.DOTALL,
+          )
+          notes = match.group(1).strip() if match else ""
+          Path("release_notes.md").write_text(notes + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"found={'true' if notes else 'false'}\n")
+          print(notes or f"No CHANGELOG section for {version}; keeping generated notes")
+          PY
+
+      - name: Set release notes
+        if: steps.notes.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file release_notes.md

@@ -1,0 +1,29 @@
+name: Live check
+
+# Checks the real api.innebandy.se with the integration's own client: token,
+# handshake, signed requests, season, search, team, matches, standings, match
+# details and players. The API is unofficial, so this catches changes before
+# users do. No secrets; teams and players are found by search, output is counts.
+# Runs once a month (the 1st at 05:17 UTC) and can be started by hand.
+on:
+  schedule:
+    - cron: "17 5 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: api.innebandy.se
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install dependencies
+        run: pip install "aiohttp>=3.10"
+      - name: Check api.innebandy.se
+        run: python scripts/live_check.py
