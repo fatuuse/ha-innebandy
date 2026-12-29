@@ -18,8 +18,19 @@ DEDUPE_TTL: Final = 6 * 3600
 
 
 def event_key(event: IbisEvent) -> tuple[Hashable, ...]:
-    """Mål/assist/utvisning per händelse-ID, statusbyten per match och typ."""
-    return ("event", str(event.type), event.match_id, event.event_id, event.player)
+    """Mål/assist/utvisning per händelse-ID, statusbyten per match och typ.
+
+    team ingår: ett mål har samma lag för alla som ser det, men påminnelsen
+    om laguppställning gäller ett visst lag (två bevakade lag kan mötas).
+    """
+    return (
+        "event",
+        str(event.type),
+        event.match_id,
+        event.event_id,
+        event.player,
+        event.team,
+    )
 
 
 def change_key(change: MatchChange) -> tuple[Hashable, ...]:

@@ -977,3 +977,13 @@ def test_gammal_generation_fornyar_inte_igen():
     assert auth.generation == 1
     asyncio.run(auth.refresh(stale_generation=0))
     assert _calls_to(session, "/auth/startkit") == 1
+
+
+def test_ogiltig_json_ar_tillfalligt(monkeypatch):
+    monkeypatch.setattr(api_module, "TRANSIENT_BACKOFF", 0)
+    session = FakeSession(route("/public/venues/222222", (200, "<html>")))
+    client = make_client(session)
+
+    with pytest.raises(IbisApiError) as exc:
+        asyncio.run(client.validate_venue(222222))
+    assert exc.value.transient

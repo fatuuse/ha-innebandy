@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.3.12] - 2026-12-29
+- Påminnelsen om laguppställning har länken till matchen (`url`) och lagets namn (`team`); två bevakade lag som möts får var sin påminnelse
+- Ogiltig JSON räknas som tillfälligt fel (nytt försök inom 5 minuter, inte en timme)
+- Token kontrolleras före varje försök, så ett anrop som väntat i kön eller på backoff inte får en onödig 401
+- Uppskjutna och inställda matcher väcker inte längre uppdateringen för laguppställningen
+
+## [0.3.11] - 2026-12-28
+- README: märken för Home Assistant-version, release, HACS, stats.innebandy.se, tester och installationer, samt knappen "Lägg till i HACS"
+- CI: kodkvalitet kör bara Ruff (mypy strict körs redan på hela paketet i testerna)
+
 ## [0.3.10] - 2026-12-27
 - Kräver Python 3.13 (som Home Assistant 2025.2 och senare)
 - Högst 4 samtidiga anrop mot förbundets API (2 mot Play) för alla lag, hallar och spelare tillsammans; 30 s timeout per anrop

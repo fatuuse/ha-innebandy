@@ -244,10 +244,12 @@ class IbisApiClient:
         split = urlsplit(url)
         path = split.path + ("?" + split.query if split.query else "")
 
-        await self._auth.ensure_token()
         refreshed = False
         retries = 0
         while True:
+            # Före varje försök: tokenet kan ha gått ut under backoff eller
+            # medan anropet väntade på en plats i kön.
+            await self._auth.ensure_token()
             async with self._limit:
                 result = await self._send(method, url, path, body_str)
             status, payload, retry_after, generation = result
@@ -285,7 +287,11 @@ class IbisApiClient:
             if status == 0:
                 self.stats.errors += 1
                 self.stats.last_error = "ogiltig JSON"
-                raise IbisApiError(200, "ogiltig JSON")
+                # Ogiltig JSON brukar vara en proxy eller ett avbrutet svar,
+                # inte ett bestående fel: försök igen snart.
+                err = IbisApiError(200, "ogiltig JSON")
+                err.transient = True
+                raise err
             if status >= 400:
                 self.stats.errors += 1
                 self.stats.last_error = f"HTTP {status}"

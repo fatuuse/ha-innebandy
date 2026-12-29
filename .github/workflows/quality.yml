@@ -6,33 +6,17 @@ on:
     branches: [main]
   pull_request:
 
+# Bara Ruff. Mypy strict körs på hela paketet, med Home Assistants typer,
+# i tests.yml (jobbet pytest-ha).
 jobs:
-  lint-and-typecheck:
+  ruff:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install dependencies
-        run: uv sync --group test
 
       - name: Ruff lint
-        run: uv run ruff check .
+        run: uvx ruff check .
 
       - name: Ruff format check
-        run: uv run ruff format --check .
-
-      - name: Mypy strict (moduler utan Home Assistant)
-        run: >-
-          uv run mypy --follow-imports=silent
-          custom_components/innebandy/const.py
-          custom_components/innebandy/exceptions.py
-          custom_components/innebandy/models.py
-          custom_components/innebandy/parsing.py
-          custom_components/innebandy/summaries.py
-          custom_components/innebandy/signing.py
-          custom_components/innebandy/api.py
-          custom_components/innebandy/auth.py
+        run: uvx ruff format --check .

@@ -622,7 +622,7 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
                 and match.match_id not in self._lineup_warned
             ):
                 self._lineup_warned.add(match.match_id)
-                self._lineup_events.append(lineup_event(match))
+                self._lineup_events.append(lineup_event(match, self.object_name))
         for match in started:
             if match.match_id in self._lineup_final:
                 continue
@@ -690,7 +690,8 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
                 self._periods.pop(event.match_id, None)
             elif event.period is not None:
                 self._periods[event.match_id] = event.period
-        events = status + events
+        # Påminnelser om laguppställning får matchlänken som övriga händelser.
+        events = status + events + self._lineup_events
         changes = schedule_changes(previous, matches)
         # Länk till matchsidan, t.ex. för en knapp i notisen.
         all_by_id = by_id | {m.match_id: m for m in previous}
@@ -702,7 +703,6 @@ class IbisCoordinator(DataUpdateCoordinator[IbisData]):
         changes = [replace(c, url=urls.get(c.match_id)) for c in changes]
         # Innebandy Play har egen länk (sändningen eller höjdpunkten).
         events += self._play_events
-        events += self._lineup_events
         self.new_events = tuple(events)
         self.new_changes = tuple(changes)
         # Eventbussen: samma händelse bara en gång, även om flera poster
