@@ -1,5 +1,12 @@
 # Innebandy för Home Assistant
 
+[![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2025.2+-blue?logo=home-assistant)](https://www.home-assistant.io/)
+[![Release](https://img.shields.io/github/v/release/fatuuse/ha-innebandy)](https://github.com/fatuuse/ha-innebandy/releases)
+[![HACS](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://hacs.xyz)
+[![stats.innebandy.se](https://img.shields.io/website?url=https%3A%2F%2Fstats.innebandy.se&label=stats.innebandy.se&up_message=online&down_message=nere)](https://stats.innebandy.se)
+[![Tester och kontroller](https://img.shields.io/github/check-runs/fatuuse/ha-innebandy/main?label=tester)](https://github.com/fatuuse/ha-innebandy/actions)
+[![Installationer](https://img.shields.io/badge/dynamic/json?label=installationer&query=%24.innebandy.total&url=https%3A%2F%2Fanalytics.home-assistant.io%2Fcustom_integrations.json)](https://analytics.home-assistant.io/custom_integrations.json)
+
 > **Varning:** Integrationen använder inget officiellt, dokumenterat API. Den kan
 > sluta fungera utan förvarning, och användningen kan stå i strid med
 > innebandy.se:s villkor – använd på eget ansvar.
@@ -8,6 +15,9 @@ Visar matcher för en innebandyhall eller ett lag från stats.innebandy.se som
 kalender och sensorer i Home Assistant, och statistik för enskilda spelare.
 
 ## Installation (HACS)
+
+[![Lägg till i HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=fatuuse&repository=ha-innebandy&category=integration)
+
 1. HACS → Integrationer → ⋮ → Anpassade arkiv → lägg till
    `https://github.com/fatuuse/ha-innebandy` som *Integration*.
 2. Installera **Innebandy** och starta om Home Assistant.

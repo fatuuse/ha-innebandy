@@ -470,6 +470,9 @@ async def test_paminnelse_nar_laguppstallning_saknas(
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert [e.data["type"] for e in events] == ["lineup_missing"]
+    # Länk till matchen (för knappen i notisen) och vilket lag det gäller.
+    assert events[0].data["url"]
+    assert events[0].data["team"] == team.data[CONF_OBJECT_NAME]
 
     # Spelare inlagda: attributet uppdateras och inga fler anrop görs.
     mock_api["get_lineup_counts"].return_value = (11, 12)

@@ -1226,17 +1226,23 @@ def next_lineup_check(
         if m.status is MatchStatus.PLANNED
         and m.dt is not None
         and m.dt - window > now
+        and not m.cancelled
+        and not m.postponed
         and team_id in (m.home_team_id, m.away_team_id)
     ]
     return (min(starts) - now).total_seconds() if starts else None
 
 
-def lineup_event(match: Match) -> IbisEvent:
-    """Påminnelse: laget har inte lagt in några spelare."""
+def lineup_event(match: Match, team: str) -> IbisEvent:
+    """Påminnelse: laget (team) har inte lagt in några spelare.
+
+    team skiljer påminnelserna åt när två bevakade lag möts.
+    """
     return IbisEvent(
         type=EventType.LINEUP_MISSING,
         match=match.title,
         match_id=match.match_id,
         score=None,
         time=match.dt.isoformat() if match.dt else None,
+        team=team,
     )

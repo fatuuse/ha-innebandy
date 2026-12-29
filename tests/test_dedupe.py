@@ -68,3 +68,21 @@ def test_lag_har_foretrade():
     dedupe.remove_entry("lag")
     assert not dedupe.team_tracks(3)
     dedupe.remove_entry("finns-inte")
+
+
+def test_lineup_paminnelse_per_lag() -> None:
+    """Två bevakade lag som möts får var sin påminnelse."""
+
+    def reminder(team: str) -> IbisEvent:
+        return IbisEvent(
+            type=EventType.LINEUP_MISSING,
+            match="Testlag A – Testlag B",
+            match_id=1,
+            score=None,
+            team=team,
+        )
+
+    dedupe = EventDeduplicator()
+    assert dedupe.first_time(event_key(reminder("Testlag A")))
+    assert dedupe.first_time(event_key(reminder("Testlag B")))
+    assert not dedupe.first_time(event_key(reminder("Testlag A")))

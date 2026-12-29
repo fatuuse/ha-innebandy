@@ -1022,3 +1022,15 @@ def test_started_lineup_matches() -> None:
     other = replace(live, match_id=39, home_team_id=5)
     found = summaries.started_lineup_matches([live, paus, planned, other], 111111)
     assert [m.match_id for m in found] == [36, 37]
+
+
+def test_next_lineup_check_hoppar_over_installda() -> None:
+    later = _match(match_id=40, home_team_id=111111, dt=NOW + timedelta(days=5))
+    assert (
+        summaries.next_lineup_check([replace(later, postponed=True)], 111111, NOW)
+        is None
+    )
+    assert (
+        summaries.next_lineup_check([replace(later, cancelled=True)], 111111, NOW)
+        is None
+    )
