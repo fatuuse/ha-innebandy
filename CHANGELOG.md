@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.13] - 2026-12-31
+- Kalenderhändelser för matcher är en timme långa (tidigare två timmar)
+- Nästa match-sensorn har tröjfärgerna för båda lagen: `home_team_shirt_color`, `home_team_alt_shirt_color`, `away_team_shirt_color` och `away_team_alt_shirt_color` (tomma utelämnas)
+
 ## [0.3.12] - 2026-12-29
 - Påminnelsen om laguppställning har länken till matchen (`url`) och lagets namn (`team`); två bevakade lag som möts får var sin påminnelse
 - Ogiltig JSON räknas som tillfälligt fel (nytt försök inom 5 minuter, inte en timme)

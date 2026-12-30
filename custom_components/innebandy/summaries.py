@@ -50,7 +50,7 @@ from .models import (
     TeamInfo,
 )
 
-MATCH_DURATION: Final = timedelta(hours=2)
+MATCH_DURATION: Final = timedelta(hours=1)
 # Ställning under pågående match innan något mål registrerats.
 NO_GOALS_SCORE: Final = "0 – 0"
 
@@ -537,6 +537,17 @@ def match_attributes(
     return attrs
 
 
+def shirt_attributes(match: Match) -> dict[str, AttrValue]:
+    """Tröjfärger för båda lagen, hemma och borta, ord och alternativ."""
+    colors: dict[str, AttrValue] = {
+        "home_team_shirt_color": match.home_shirt_color,
+        "home_team_alt_shirt_color": match.home_alt_shirt_color,
+        "away_team_shirt_color": match.away_shirt_color,
+        "away_team_alt_shirt_color": match.away_alt_shirt_color,
+    }
+    return {k: v for k, v in colors.items() if v}
+
+
 def calendar_attributes(
     live: Match | None, nxt: Match | None, upcoming_count: int
 ) -> dict[str, AttrValue]:
@@ -673,11 +684,14 @@ def build_ibis_data(
         last_match=last,
         last_value=result_line(last),
         last_outcome=outcome(last, team_id),
-        next_attributes=match_attributes(
-            nxt,
-            team_id=team_id,
-            play=links.get(nxt.match_id) if nxt else None,
-            lineup=(lineups or {}).get(nxt.match_id) if nxt else None,
+        next_attributes=(
+            match_attributes(
+                nxt,
+                team_id=team_id,
+                play=links.get(nxt.match_id) if nxt else None,
+                lineup=(lineups or {}).get(nxt.match_id) if nxt else None,
+            )
+            | (shirt_attributes(nxt) if nxt else {})
         ),
         live_attributes=match_attributes(
             live,

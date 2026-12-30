@@ -50,6 +50,10 @@ class Match:
     away_team_short: str = ""
     age_category: str = ""
     category: str = ""
+    home_shirt_color: str = ""
+    home_alt_shirt_color: str = ""
+    away_shirt_color: str = ""
+    away_alt_shirt_color: str = ""
 
     @property
     def is_live(self) -> bool:
