@@ -92,6 +92,10 @@ def parse_match(raw: dict[str, Any]) -> Match:
         away_team_short=str(raw.get("AwayTeamShortName") or "").strip(),
         age_category=str(raw.get("AgeCategoryName") or "").strip(),
         category=str(raw.get("CategoryName") or "").strip(),
+        home_shirt_color=str(raw.get("HomeTeamShirtColor") or "").strip(),
+        home_alt_shirt_color=str(raw.get("HomeTeamAltShirtColor") or "").strip(),
+        away_shirt_color=str(raw.get("AwayTeamShirtColor") or "").strip(),
+        away_alt_shirt_color=str(raw.get("AwayTeamAltShirtColor") or "").strip(),
         period_scores=tuple(
             (_int(r.get("GoalsHomeTeam")), _int(r.get("GoalsAwayTeam")))
             for r in periods
